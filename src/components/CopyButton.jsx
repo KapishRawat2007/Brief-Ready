@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimatedCheckIcon, CopyIcon } from './icons.jsx';
 
 function copyWithFallback(text) {
   const textarea = document.createElement('textarea');
@@ -18,7 +19,7 @@ function copyWithFallback(text) {
 }
 
 export default function CopyButton({ text, label = 'Copy' }) {
-  const [statusMessage, setStatusMessage] = useState('');
+  const [copied, setCopied] = useState(false);
   const timerRef = useRef(null);
 
   useEffect(() => {
@@ -30,25 +31,25 @@ export default function CopyButton({ text, label = 'Copy' }) {
   }, []);
 
   async function handleCopy() {
-    let copied = false;
+    let success = false;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       try {
         await navigator.clipboard.writeText(text);
-        copied = true;
+        success = true;
       } catch {
-        copied = copyWithFallback(text);
+        success = copyWithFallback(text);
       }
     } else {
-      copied = copyWithFallback(text);
+      success = copyWithFallback(text);
     }
 
-    if (copied) {
-      setStatusMessage('Copied');
+    if (success) {
+      setCopied(true);
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }
       timerRef.current = setTimeout(() => {
-        setStatusMessage('');
+        setCopied(false);
       }, 2000);
     }
   }
@@ -56,10 +57,11 @@ export default function CopyButton({ text, label = 'Copy' }) {
   return (
     <div className="copy-control">
       <button type="button" className="btn btn-secondary btn-small" onClick={handleCopy}>
-        {label}
+        {copied ? <AnimatedCheckIcon /> : <CopyIcon />}
+        <span>{copied ? 'Copied' : label}</span>
       </button>
-      <span className="copy-status" aria-live="polite">
-        {statusMessage}
+      <span className="visually-hidden" aria-live="polite">
+        {copied ? 'Copied' : ''}
       </span>
     </div>
   );

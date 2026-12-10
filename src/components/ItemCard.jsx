@@ -1,10 +1,20 @@
+import DateChip from './DateChip.jsx';
 import StatusBadge from './StatusBadge.jsx';
 
-export default function ItemCard({ item, isHighlighted = false, onToggleHighlight }) {
+export default function ItemCard({
+  item,
+  index = 0,
+  isHighlighted = false,
+  onToggleHighlight,
+}) {
   const hasRange = item.start !== null && item.end !== null;
+  const cappedIndex = Math.min(index, 24);
 
   return (
-    <li className={`item-card ${isHighlighted ? 'item-card-highlighted' : ''}`}>
+    <li
+      className={`item-card item-status-${item.status} ${isHighlighted ? 'item-card-highlighted' : ''}`}
+      style={{ '--i': cappedIndex }}
+    >
       <div className="item-card-header">
         <StatusBadge
           status={item.status}
@@ -17,6 +27,7 @@ export default function ItemCard({ item, isHighlighted = false, onToggleHighligh
       {item.quote !== null && (
         <blockquote className="item-quote">&ldquo;{item.quote}&rdquo;</blockquote>
       )}
+      {item.resolved && <DateChip resolved={item.resolved} />}
       {item.question && <p className="item-question">{item.question}</p>}
     </li>
   );

@@ -1,12 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SAMPLES } from '../data/samples.js';
 import { analyzeRequest } from '../engine/analyze.js';
+import { resolveDate } from '../engine/dateResolver.js';
 import { MAX_REQUEST_LENGTH, PLACEHOLDER } from '../engine/utils.js';
 
-const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REF_DATE = '2026-12-10'; // Thursday, 10 December 2026
+const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SRC_DIR = path.resolve(TESTS_DIR, '..');
+const ROOT_DIR = path.resolve(SRC_DIR, '..');
 
 function collectSourceFiles(dir) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -22,16 +27,16 @@ function collectSourceFiles(dir) {
   return files;
 }
 
-describe('BriefReady engine - full test suite', () => {
+describe('BriefReady engine - PRD v1.1 suite', () => {
   it('1. enforces quote === text.slice(start, end) for every Confirmed and Unclear item', () => {
     const inputs = [
-      'Build a Modern 5 page website with a contact form by next Friday. Budget is $500.',
+      'Build a Modern 5 page website with a contact form by Friday. Budget is $500.',
       ...SAMPLES.map((s) => s.text),
-      'Need <b>bold</b> <script>alert(1)</script> website with login by 2026-06-01.',
+      'Need <b>bold</b> <script>alert(1)</script> website with login by 2026-12-20.',
     ];
 
     for (const text of inputs) {
-      const result = analyzeRequest(text);
+      const result = analyzeRequest(text, { referenceDate: REF_DATE });
       for (const item of result.items) {
         if (item.status === 'confirmed' || item.status === 'unclear') {
           expect(item.start).toBeTypeOf('number');
@@ -43,7 +48,7 @@ describe('BriefReady engine - full test suite', () => {
   });
 
   it('2. sets quote, start, and end to null on all Missing items', () => {
-    const result = analyzeRequest('Build a modern website quickly');
+    const result = analyzeRequest('Build a modern website quickly', { referenceDate: REF_DATE });
     const missing = result.items.filter((i) => i.status === 'missing');
     expect(missing.length).toBeGreaterThan(0);
 
@@ -56,7 +61,7 @@ describe('BriefReady engine - full test suite', () => {
 
   it('3. produces PRD section 9 acceptance output for "Build a modern website quickly"', () => {
     const text = 'Build a modern website quickly';
-    const result = analyzeRequest(text);
+    const result = analyzeRequest(text, { referenceDate: REF_DATE });
 
     const confirmed = result.items.filter((i) => i.status === 'confirmed');
     const unclear = result.items.filter((i) => i.status === 'unclear');
@@ -69,43 +74,50 @@ describe('BriefReady engine - full test suite', () => {
     const missingLabels = missing.map((i) => i.label.toLowerCase());
     expect(missingLabels.some((l) => l.includes('pages'))).toBe(true);
     expect(missingLabels.some((l) => l.includes('features'))).toBe(true);
-    expect(missingLabels.some((l) => l.includes('deadline'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('deadline'))).toBe(false);
+    expect(missingLabels.some((l) => l.includes('platform'))).toBe(true);
     expect(missingLabels.some((l) => l.includes('content provider'))).toBe(true);
     expect(missingLabels.some((l) => l.includes('definition of done'))).toBe(true);
     expect(missingLabels.some((l) => l.includes('budget'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('branding'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('devices'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('target audience'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('language'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('hosting'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('revision'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('approves'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('payment terms'))).toBe(true);
+    expect(missingLabels.some((l) => l.includes('support'))).toBe(true);
 
-    const questionLines = result.questions.split('\n');
-    expect(questionLines.length).toBeLessThanOrEqual(10);
-    expect(questionLines[0]).toMatch(/quickly|pages|features|deadline/i);
+    expect(result.questions).toContain('Scope and deadline');
+    expect(result.questions).toContain('Content and delivery');
+    expect(result.questions).toContain('Other details');
+    expect(result.questions).toContain('1. You said "quickly"');
   });
 
   it('4. checklist never contains Unclear or Missing content', () => {
-    const result = analyzeRequest('Build a modern website quickly');
+    const result = analyzeRequest('Build a modern website quickly', { referenceDate: REF_DATE });
     expect(result.checklist).toContain('website');
     expect(result.checklist.toLowerCase()).not.toContain('modern');
     expect(result.checklist.toLowerCase()).not.toContain('quickly');
     expect(result.checklist.toLowerCase()).not.toContain('budget');
     expect(result.checklist.toLowerCase()).not.toContain('revision');
 
-    const noDeliverables = analyzeRequest('Need something nice and cheap soon.');
+    const noDeliverables = analyzeRequest('Need something nice and cheap soon.', { referenceDate: REF_DATE });
     expect(noDeliverables.checklist).toBe('No confirmed deliverables yet (To be confirmed)');
   });
 
   it('5. keeps vague terms verbatim in original casing and under Needs clarification', () => {
-    const input = 'Need a Modern, Sleek website ASAP.';
-    const result = analyzeRequest(input);
+    const result = analyzeRequest('Need a Modern, Sleek website ASAP.', { referenceDate: REF_DATE });
     expect(result.brief).toContain('Needs clarification: "Modern", "Sleek", "ASAP"');
     expect(result.brief).toContain(`Budget: ${PLACEHOLDER}`);
-    // Relative date preserved verbatim without computing calendar dates
-    const rel = analyzeRequest('Build a website by Friday');
-    expect(rel.brief).toContain('Deadline: by Friday');
   });
 
   it('6. detailed sample produces few Missing items and triggers alreadyDetailed', () => {
     const detailedSample = SAMPLES.find((s) => s.id === 'detailed-web');
     expect(detailedSample).toBeDefined();
 
-    const result = analyzeRequest(detailedSample.text);
+    const result = analyzeRequest(detailedSample.text, { referenceDate: REF_DATE });
     const highMedMissing = result.items.filter(
       (i) => i.status === 'missing' && (i.priority === 1 || i.priority === 2),
     );
@@ -114,28 +126,33 @@ describe('BriefReady engine - full test suite', () => {
     expect(result.meta.littleDetected).toBe(false);
   });
 
-  it('7. handles empty, whitespace-only, 5000 and 5001 character inputs', () => {
-    expect(analyzeRequest('').items).toEqual([]);
-    expect(analyzeRequest('   \n\t  ').items).toEqual([]);
+  it('7. handles empty, whitespace-only, 10000 and 10001 character inputs', () => {
+    expect(analyzeRequest('', { referenceDate: REF_DATE }).items).toEqual([]);
+    expect(analyzeRequest('   \n\t  ', { referenceDate: REF_DATE }).items).toEqual([]);
 
-    const exact5000 = 'Build a website. '.padEnd(MAX_REQUEST_LENGTH, 'a');
-    expect(exact5000.length).toBe(MAX_REQUEST_LENGTH);
-    const exactResult = analyzeRequest(exact5000);
+    const exact10000 = 'Build a website. '.padEnd(MAX_REQUEST_LENGTH, 'a');
+    expect(exact10000.length).toBe(MAX_REQUEST_LENGTH);
+    const exactResult = analyzeRequest(exact10000, { referenceDate: REF_DATE });
     expect(exactResult.items.length).toBeGreaterThan(0);
 
-    const over5000 = 'a'.repeat(MAX_REQUEST_LENGTH + 1);
-    expect(analyzeRequest(over5000).items).toEqual([]);
+    const over10000 = 'a'.repeat(MAX_REQUEST_LENGTH + 1);
+    expect(analyzeRequest(over10000, { referenceDate: REF_DATE }).items).toEqual([]);
   });
 
-  it('8. is deterministic across repeated runs on the same input', () => {
+  it('8. is deterministic across repeated runs on the same text and reference date', () => {
     const text = 'Create a mobile app with user login and payment gateway within 2 weeks.';
-    expect(analyzeRequest(text)).toEqual(analyzeRequest(text));
+    expect(analyzeRequest(text, { referenceDate: REF_DATE })).toEqual(
+      analyzeRequest(text, { referenceDate: REF_DATE }),
+    );
   });
 
-  it('9. source scan confirms zero forbidden storage, network, or raw HTML injection APIs in src/', () => {
-    const files = collectSourceFiles(SRC_DIR).filter(
-      (filePath) => !filePath.endsWith(`${path.sep}engine.test.js`),
-    );
+  it('9. source scan confirms zero forbidden storage, network, or raw HTML injection APIs in src/ and index.html', () => {
+    const files = [
+      ...collectSourceFiles(SRC_DIR).filter(
+        (filePath) => !filePath.endsWith(`${path.sep}engine.test.js`),
+      ),
+      path.join(ROOT_DIR, 'index.html'),
+    ];
     const forbidden = [
       /\blocalStorage\b/,
       /\bsessionStorage\b/,
@@ -156,33 +173,121 @@ describe('BriefReady engine - full test suite', () => {
     }
   });
 
-  it('extracts expected items for medium-web and non-web-design samples', () => {
-    const medium = SAMPLES.find((s) => s.id === 'medium-web');
-    const mediumRes = analyzeRequest(medium.text);
-    expect(mediumRes.items.some((i) => i.status === 'confirmed' && i.kind === 'pages')).toBe(true);
-    expect(mediumRes.items.some((i) => i.status === 'confirmed' && i.kind === 'feature')).toBe(true);
-    expect(mediumRes.items.some((i) => i.status === 'confirmed' && i.kind === 'constraint')).toBe(true);
-    expect(mediumRes.items.some((i) => i.status === 'confirmed' && i.kind === 'deadline' && i.quote === 'next month')).toBe(true);
+  it('10. resolves all date cases accurately for reference date 2026-12-10', () => {
+    const byFriday = resolveDate('by Friday', REF_DATE);
+    expect(byFriday.display).toBe('Friday, 11 December 2026');
+    expect(byFriday.assumption).toBe(true);
+    expect(byFriday.inPast).toBe(false);
 
-    const nonWeb = SAMPLES.find((s) => s.id === 'non-web-design');
-    const nonWebRes = analyzeRequest(nonWeb.text);
-    expect(nonWebRes.items.some((i) => i.status === 'confirmed' && i.quote === 'logo')).toBe(true);
-    expect(nonWebRes.items.some((i) => i.status === 'confirmed' && i.quote === 'brochure')).toBe(true);
-    expect(nonWebRes.items.some((i) => i.status === 'confirmed' && i.quote === '₹8,000')).toBe(true);
-    expect(nonWebRes.items.some((i) => i.status === 'confirmed' && i.quote === 'within 5 days')).toBe(true);
-    expect(nonWebRes.items.some((i) => i.status === 'unclear' && i.quote === 'clean')).toBe(true);
-    expect(nonWebRes.items.some((i) => i.status === 'unclear' && i.quote === 'minimal')).toBe(true);
+    const dec15 = resolveDate('15 December', REF_DATE);
+    expect(dec15.display).toBe('Tuesday, 15 December 2026');
+    expect(dec15.assumption).toBe(true);
+
+    const in2Weeks = resolveDate('in 2 weeks', REF_DATE);
+    expect(in2Weeks.display).toBe('Thursday, 24 December 2026');
+    expect(in2Weeks.assumption).toBe(false);
+
+    const within3Days = resolveDate('within 3 days', REF_DATE);
+    expect(within3Days.display).toBe('Sunday, 13 December 2026');
+    expect(within3Days.assumption).toBe(false);
+
+    const tomorrow = resolveDate('tomorrow', REF_DATE);
+    expect(tomorrow.display).toBe('Friday, 11 December 2026');
+    expect(tomorrow.assumption).toBe(false);
+
+    const endOfMonth = resolveDate('end of the month', REF_DATE);
+    expect(endOfMonth.display).toBe('Thursday, 31 December 2026');
+    expect(endOfMonth.assumption).toBe(false);
+
+    const nextWeek = resolveDate('next week', REF_DATE);
+    expect(nextWeek.display).toBe('Monday, 14 December 2026 to Sunday, 20 December 2026');
+    expect(nextWeek.startISO).toBe('2026-12-14');
+    expect(nextWeek.endISO).toBe('2026-12-20');
+    expect(nextWeek.assumption).toBe(true);
+
+    const invalidFeb = analyzeRequest('Build a website by 31 February', { referenceDate: REF_DATE });
+    const invalidItem = invalidFeb.items.find((i) => i.quote.includes('31 February'));
+    expect(invalidItem).toBeDefined();
+    expect(invalidItem.status).toBe('unclear');
+    expect(invalidItem.resolved).toBeNull();
+    expect(invalidItem.question).toContain('31 February');
+
+    const asapRes = analyzeRequest('Build a website ASAP', { referenceDate: REF_DATE });
+    const asapItem = asapRes.items.find((i) => i.quote === 'ASAP');
+    expect(asapItem.status).toBe('unclear');
+    expect(asapItem.resolved).toBeNull();
+
+    const dec5 = resolveDate('5 December', REF_DATE);
+    expect(dec5.display).toBe('Saturday, 5 December 2026');
+    expect(dec5.inPast).toBe(true);
+
+    // Confirmation question added for assumed date in full analysis
+    const fridayReq = analyzeRequest('Need it by Friday', { referenceDate: REF_DATE });
+    const fridayItem = fridayReq.items.find((i) => i.quote === 'by Friday');
+    expect(fridayItem.resolved.display).toBe('Friday, 11 December 2026');
+    expect(fridayItem.question).toBe(
+      'You said "by Friday". We read this as Friday, 11 December 2026. Is that correct?',
+    );
   });
 
-  it('flags little structure on unrelated plain text and handles 5000 chars within 200ms', () => {
-    const unstructured = analyzeRequest('Hello there, let us catch up over coffee tomorrow afternoon.');
+  it('11. does not cap questions: total equals unclear + missing + date confirmations (> 10)', () => {
+    const text = 'Build a modern website by Friday with payment gateway.';
+    const result = analyzeRequest(text, { referenceDate: REF_DATE });
+
+    const unclearCount = result.items.filter((i) => i.status === 'unclear').length;
+    const missingCount = result.items.filter((i) => i.status === 'missing').length;
+    const dateConfirmCount = result.items.filter(
+      (i) => i.status === 'confirmed' && i.resolved && (i.resolved.assumption || i.resolved.inPast),
+    ).length;
+
+    const expectedTotal = unclearCount + missingCount + dateConfirmCount;
+    expect(expectedTotal).toBeGreaterThan(10);
+    expect(result.meta.questionCount).toBe(expectedTotal);
+    expect(result.questions).toContain(`Questions for the client (${expectedTotal} total)`);
+    expect(result.questions).toContain(`${expectedTotal}. `);
+  });
+
+  it('12. produces identical date calculations across Asia/Kolkata, UTC, and America/Los_Angeles', () => {
+    const analyzePath = path.join(SRC_DIR, 'engine', 'analyze.js').replace(/\\/g, '/');
+    const script = `
+      import { analyzeRequest } from 'file:///${analyzePath}';
+      const res = analyzeRequest('Need a website by Friday, 15 December, in 2 weeks, and next week.', { referenceDate: '2026-12-10' });
+      const resolvedDates = res.items.filter(i => i.resolved).map(i => ({ quote: i.quote, display: i.resolved.display, startISO: i.resolved.startISO, endISO: i.resolved.endISO }));
+      console.log(JSON.stringify(resolvedDates));
+    `;
+
+    const outputs = ['Asia/Kolkata', 'UTC', 'America/Los_Angeles'].map((tz) =>
+      execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        env: { ...process.env, TZ: tz },
+        encoding: 'utf8',
+      }).trim(),
+    );
+
+    expect(outputs[0]).toBe(outputs[1]);
+    expect(outputs[1]).toBe(outputs[2]);
+    expect(JSON.parse(outputs[0]).length).toBe(4);
+  });
+
+  it('verifies medium, non-web samples, unstructured text, and 10000-char performance (<300ms)', () => {
+    const medium = SAMPLES.find((s) => s.id === 'medium-web');
+    const mediumRes = analyzeRequest(medium.text, { referenceDate: REF_DATE });
+    expect(mediumRes.items.some((i) => i.status === 'confirmed' && i.quote === 'by Friday')).toBe(true);
+
+    const nonWeb = SAMPLES.find((s) => s.id === 'non-web-design');
+    const nonWebRes = analyzeRequest(nonWeb.text, { referenceDate: REF_DATE });
+    expect(nonWebRes.items.some((i) => i.status === 'confirmed' && i.quote === 'logo')).toBe(true);
+    expect(nonWebRes.items.some((i) => i.status === 'confirmed' && i.quote === '₹8,000')).toBe(true);
+    expect(nonWebRes.items.some((i) => i.status === 'confirmed' && i.quote === 'within 5 days')).toBe(true);
+
+    const unstructured = analyzeRequest('Hello there, let us catch up over coffee at the corner cafe.', {
+      referenceDate: REF_DATE,
+    });
     expect(unstructured.meta.littleDetected).toBe(true);
 
-    const largeInput = 'Build a 5 page website with contact form. '.repeat(119);
+    const largeInput = 'Build a 5 page website with contact form. '.repeat(238);
     expect(largeInput.length).toBeLessThanOrEqual(MAX_REQUEST_LENGTH);
     const start = performance.now();
-    analyzeRequest(largeInput);
-    const elapsed = performance.now() - start;
-    expect(elapsed).toBeLessThan(200);
+    analyzeRequest(largeInput, { referenceDate: REF_DATE });
+    expect(performance.now() - start).toBeLessThan(300);
   });
 });

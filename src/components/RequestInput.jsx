@@ -1,16 +1,28 @@
 import { SAMPLES } from '../data/samples.js';
-import { MAX_REQUEST_LENGTH } from '../engine/utils.js';
+import { MAX_REQUEST_LENGTH, WARNING_REQUEST_LENGTH } from '../engine/utils.js';
+import ReferenceDate from './ReferenceDate.jsx';
 
 export default function RequestInput({
   text,
+  referenceDate,
   onChange,
+  onReferenceDateChange,
   onAnalyze,
   onClear,
   onSelectSample,
   error,
 }) {
   const length = text.length;
+  const isWarning = length >= WARNING_REQUEST_LENGTH && length < MAX_REQUEST_LENGTH;
   const isOverLimit = length > MAX_REQUEST_LENGTH;
+  const isAtOrOverLimit = length >= MAX_REQUEST_LENGTH;
+
+  let counterClass = 'char-counter';
+  if (isAtOrOverLimit) {
+    counterClass += ' char-counter-over';
+  } else if (isWarning) {
+    counterClass += ' char-counter-warn';
+  }
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -39,10 +51,7 @@ export default function RequestInput({
         <label htmlFor="request-textarea" className="input-label">
           Client request
         </label>
-        <span
-          className={`char-counter ${isOverLimit ? 'char-counter-over' : ''}`}
-          aria-live="polite"
-        >
+        <span className={counterClass} aria-live="polite">
           {length.toLocaleString()} / {MAX_REQUEST_LENGTH.toLocaleString()} characters
         </span>
       </div>
@@ -64,18 +73,22 @@ export default function RequestInput({
         </p>
       )}
 
-      <div className="button-row">
-        <button type="submit" className="btn btn-primary">
-          Analyse
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={onClear}
-          disabled={length === 0 && !error}
-        >
-          Clear
-        </button>
+      <div className="form-footer-row">
+        <div className="button-row">
+          <button type="submit" className="btn btn-primary">
+            Analyse
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onClear}
+            disabled={length === 0 && !error}
+          >
+            Clear
+          </button>
+        </div>
+
+        <ReferenceDate value={referenceDate} onChange={onReferenceDateChange} />
       </div>
     </form>
   );

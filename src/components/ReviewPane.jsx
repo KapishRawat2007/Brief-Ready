@@ -1,4 +1,5 @@
 import { MESSAGES } from '../engine/utils.js';
+import AnimatedCounter from './AnimatedCounter.jsx';
 import ItemCard from './ItemCard.jsx';
 
 const GROUPS = [
@@ -21,13 +22,13 @@ export default function ReviewPane({
         <h2 id="review-pane-heading">Review</h2>
         <div className="summary-counts" aria-label="Summary counts">
           <span className="summary-pill status-confirmed">
-            Confirmed: {counts.confirmed}
+            Confirmed: <AnimatedCounter value={counts.confirmed} />
           </span>
           <span className="summary-pill status-unclear">
-            Unclear: {counts.unclear}
+            Unclear: <AnimatedCounter value={counts.unclear} />
           </span>
           <span className="summary-pill status-missing">
-            Missing: {counts.missing}
+            Missing: <AnimatedCounter value={counts.missing} />
           </span>
         </div>
       </div>
@@ -54,10 +55,11 @@ export default function ReviewPane({
               {group.title} ({groupItems.length})
             </h3>
             <ul className="item-list">
-              {groupItems.map((item) => (
+              {groupItems.map((item, index) => (
                 <ItemCard
                   key={item.id}
                   item={item}
+                  index={index}
                   isHighlighted={highlightedId === item.id}
                   onToggleHighlight={onToggleHighlight}
                 />
