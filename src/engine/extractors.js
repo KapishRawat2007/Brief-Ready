@@ -3,6 +3,12 @@ import { runPattern } from './utils.js';
 // Vague adjectives/adverbs that must NOT be falsely promoted to Confirmed constraints.
 const VAGUE_ONLY_CONSTRAINT = /^(?:must|should|has to|have to|needs to)\s+(?:be|look|feel|stay|remain|load|run|work)\s+(?:very\s+|super\s+|really\s+)?(?:modern|simple|clean|nice|good|professional|attractive|beautiful|user-friendly|easy|fast|quick|quickly|minimal|sleek|premium|creative|catchy|basic|standard|cheap|affordable|well|smoothly)\s*$/i;
 
+const MONTH_NAME_PATTERN =
+  '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+
+const WEEKDAY_PATTERN =
+  '(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)';
+
 // Each rule has a comment, regex, kind, label, priority, and optional captureGroup/filter.
 const EXTRACTOR_RULES = [
   // Explicit multi-word deliverables (web, app, design, media, writing)
@@ -66,34 +72,77 @@ const EXTRACTOR_RULES = [
     priority: 1,
     regex: /\b(?:no more than|at most|at least|without|must not|should not|do not include|don't include)\s+[^.,;\n]{1,55}/i,
   },
-  // Explicit technical/device/format constraints
+  // Explicit device/accessibility/format constraints
   {
     kind: 'constraint',
-    label: 'Technical constraint',
+    label: 'Constraint',
     priority: 1,
-    regex: /\b(?:mobile-friendly|mobile friendly|responsive|cross-browser|accessible|wcag|seo-friendly|seo friendly|React|Next\.js|Vue|Angular|WordPress|Webflow|Shopify|HTML|CSS|JavaScript|Python|Node\.js|Figma|Canva|4K|1080p|A4)\b/i,
+    regex: /\b(?:mobile-friendly|mobile friendly|responsive|cross-browser|accessible|wcag|seo-friendly|seo friendly|4K|1080p|A4)\b/i,
   },
 
-  // Deadlines with explicit prepositions + date/weekday/relative phrase (kept verbatim)
+  // Platforms and technologies (FR-3, FR-6)
+  {
+    kind: 'platform',
+    label: 'Platform / technology',
+    priority: 2,
+    regex: /\b(?:React Native|Next\.js|React|Vue|Angular|WordPress|Webflow|Shopify|Flutter|Android|iOS|HTML|CSS|JavaScript|Python|Node\.js|Figma|Canva|Vercel|Netlify)\b/i,
+  },
+
+  // Delivery formats and source files (FR-3, FR-6)
+  {
+    kind: 'format',
+    label: 'Delivery format',
+    priority: 2,
+    regex: /\b(?:source files|editable files|PDF|PNG|SVG|JPG|JPEG|MP4|MOV|PSD|DOCX)\b/i,
+  },
+
+  // Deadlines: end of month
   {
     kind: 'deadline',
     label: 'Deadline',
     priority: 1,
-    regex: /\b(?:by|before|until|due(?:\s+on)?|deadline(?:\s+is)?)\s+(?:this\s+|next\s+)?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|today|end of (?:the )?(?:week|month|day)|EOD|EOW|\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+\d{4})?|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{4}-\d{2}-\d{2})\b/i,
+    regex: /\b(?:by\s+)?end\s+of\s+(?:the\s+|this\s+|next\s+)?month\b/i,
   },
-  // Relative durations ("within 3 days", "in 2 weeks")
+  // Deadlines: today, tonight, tomorrow, day after tomorrow
+  {
+    kind: 'deadline',
+    label: 'Deadline',
+    priority: 1,
+    regex: /\b(?:by\s+)?(?:day after tomorrow|tomorrow|tonight|today)\b/i,
+  },
+  // Deadlines: relative durations ("within 3 days", "in 2 weeks", "in 2 months")
   {
     kind: 'deadline',
     label: 'Deadline',
     priority: 1,
     regex: /\b(?:within|in)\s+\d+\s+(?:hours?|days?|weeks?|months?)\b/i,
   },
-  // Explicit standalone dates or relative weekday phrases ("next Friday")
+  // Deadlines: this week / next week ranges
   {
     kind: 'deadline',
     label: 'Deadline',
     priority: 1,
-    regex: /\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+\d{4})?|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|(?:this|next)\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|week|month))\b/i,
+    regex: /\b(?:this|next)\s+week\b/i,
+  },
+  // Deadlines: explicit preposition + date or weekday ("by Friday", "due on 15 December", "by 15/12/2026")
+  {
+    kind: 'deadline',
+    label: 'Deadline',
+    priority: 1,
+    regex: new RegExp(
+      `\\b(?:by|before|until|on|due(?:\\s+on)?|deadline(?:\\s+is)?)\\s+(?:(?:this|next)\\s+)?(?:${WEEKDAY_PATTERN}|\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH_NAME_PATTERN}(?:\\s+\\d{4})?|${MONTH_NAME_PATTERN}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})\\b`,
+      'i',
+    ),
+  },
+  // Deadlines: standalone month/day, ISO date, numeric DD/MM/YYYY, or standalone weekday
+  {
+    kind: 'deadline',
+    label: 'Deadline',
+    priority: 1,
+    regex: new RegExp(
+      `\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH_NAME_PATTERN}(?:\\s+\\d{4})?|${MONTH_NAME_PATTERN}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|(?:(?:this|next)\\s+)?${WEEKDAY_PATTERN})\\b`,
+      'i',
+    ),
   },
 
   // Budget with explicit currency or "budget of ..."
@@ -169,6 +218,7 @@ export function extractConfirmedItems(text) {
           label: rule.label,
           priority: rule.priority,
           question: null,
+          resolved: null,
         };
       },
       rule.captureGroup || 0,

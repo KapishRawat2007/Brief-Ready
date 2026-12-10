@@ -1,3 +1,4 @@
+import { formatFullDateUTC, parseReferenceDate } from './dateResolver.js';
 import { PLACEHOLDER, sortQuestions } from './utils.js';
 
 function listConfirmedQuotes(items, kinds) {
@@ -13,12 +14,42 @@ function formatLineOrPlaceholder(items, kinds) {
   return quotes.length > 0 ? quotes.join(', ') : PLACEHOLDER;
 }
 
+function formatDeadlineLines(items, referenceDate) {
+  const deadlines = items.filter(
+    (item) => item.status === 'confirmed' && item.kind === 'deadline' && item.quote,
+  );
+  if (deadlines.length === 0) {
+    return [`Deadline: ${PLACEHOLDER}`];
+  }
+
+  const parsedRef = parseReferenceDate(referenceDate);
+  const refDisplay = parsedRef ? formatFullDateUTC(parsedRef) : null;
+  const lines = [];
+
+  for (const item of deadlines) {
+    if (item.resolved && !item.resolved.invalid) {
+      lines.push(`Deadline: "${item.quote}" (client's words)`);
+      const basisClause = refDisplay
+        ? `from request received on ${refDisplay}`
+        : item.resolved.basis;
+      const confirmSuffix = item.resolved.assumption || item.resolved.inPast
+        ? ' Confirm with client.'
+        : '';
+      lines.push(`  Calculated: ${item.resolved.display} (${basisClause}).${confirmSuffix}`);
+    } else {
+      lines.push(`Deadline: ${item.quote}`);
+    }
+  }
+
+  return lines;
+}
+
 /**
  * Build the editable plain-text brief from Confirmed items only.
  * Unclear terms appear verbatim under "Needs clarification".
  * Every unresolved field reads "To be confirmed".
  */
-export function buildBrief(items) {
+export function buildBrief(items, referenceDate = null) {
   const deliverables = listConfirmedQuotes(items, ['deliverable']);
   const pages = listConfirmedQuotes(items, ['pages']);
   const projectParts = [...deliverables, ...pages];
@@ -36,22 +67,22 @@ export function buildBrief(items) {
     `Project: ${projectLine}`,
     `Deliverables: ${formatLineOrPlaceholder(items, ['deliverable', 'pages'])}`,
     `Features: ${formatLineOrPlaceholder(items, ['feature'])}`,
-    `Constraints: ${formatLineOrPlaceholder(items, ['constraint'])}`,
-    `Deadline: ${formatLineOrPlaceholder(items, ['deadline'])}`,
+    `Constraints: ${formatLineOrPlaceholder(items, ['constraint', 'platform', 'format'])}`,
+    ...formatDeadlineLines(items, referenceDate),
     `Budget: ${formatLineOrPlaceholder(items, ['budget'])}`,
     `Responsibilities and content: ${formatLineOrPlaceholder(items, ['responsibility', 'content'])}`,
     `Definition of done: ${formatLineOrPlaceholder(items, ['done'])}`,
     `Needs clarification: ${unclearQuotes.length > 0 ? unclearQuotes.join(', ') : 'None flagged'}`,
     '',
-    'Draft generated from the client\'s request. Items marked To be confirmed were not stated.',
+    "Draft generated from the client's request. Items marked To be confirmed were not stated. Calculated dates were worked out by BriefReady and need confirmation.",
   ];
 
   return lines.join('\n');
 }
 
 /**
- * Build an editable plain-text checklist from Confirmed deliverables, features, and constraints ONLY.
- * Never includes Unclear or Missing items.
+ * Build an editable plain-text checklist from Confirmed deliverables, features, constraints,
+ * and deadlines with calculated dates ONLY. Never includes Unclear or Missing items.
  */
 export function buildChecklist(items) {
   const checklistKinds = new Set(['deliverable', 'feature', 'constraint']);
@@ -59,13 +90,19 @@ export function buildChecklist(items) {
   const lines = [];
 
   for (const item of items) {
-    if (item.status !== 'confirmed' || !checklistKinds.has(item.kind) || !item.quote) {
-      continue;
+    if (item.status !== 'confirmed' || !item.quote) continue;
+
+    if (checklistKinds.has(item.kind)) {
+      const key = `${item.kind}:${item.quote.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines.push(`- [ ] ${item.label}: ${item.quote}`);
+    } else if (item.kind === 'deadline' && item.resolved && !item.resolved.invalid) {
+      const key = `deadline:${item.quote.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines.push(`- [ ] Deliver by "${item.quote}" (Calculated: ${item.resolved.display})`);
     }
-    const key = `${item.kind}:${item.quote.toLowerCase()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    lines.push(`- [ ] ${item.label}: ${item.quote}`);
   }
 
   if (lines.length === 0) {
@@ -75,13 +112,36 @@ export function buildChecklist(items) {
   return lines.join('\n');
 }
 
+const QUESTION_GROUPS = [
+  { priority: 1, title: 'Scope and deadline' },
+  { priority: 2, title: 'Content and delivery' },
+  { priority: 3, title: 'Other details' },
+];
+
 /**
- * Build up to 10 prioritised plain-text questions from Unclear and Missing items.
+ * Build an uncapped, grouped plain-text question list from EVERY Unclear item,
+ * EVERY Missing item, and EVERY calculated date needing confirmation.
+ * Continuous numbering across groups.
  */
 export function buildQuestions(items) {
-  const ordered = sortQuestions(items).slice(0, 10);
+  const ordered = sortQuestions(items);
   if (ordered.length === 0) {
     return 'No open questions.';
   }
-  return ordered.map((item, idx) => `${idx + 1}. ${item.question}`).join('\n');
+
+  const lines = [`Questions for the client (${ordered.length} total)`];
+  let number = 1;
+
+  for (const group of QUESTION_GROUPS) {
+    const groupItems = ordered.filter((item) => item.priority === group.priority);
+    if (groupItems.length === 0) continue;
+
+    lines.push('', group.title);
+    for (const item of groupItems) {
+      lines.push(`${number}. ${item.question}`);
+      number += 1;
+    }
+  }
+
+  return lines.join('\n');
 }

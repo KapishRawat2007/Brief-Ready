@@ -1,13 +1,15 @@
-export const MAX_REQUEST_LENGTH = 5000;
+export const MAX_REQUEST_LENGTH = 10000;
+export const WARNING_REQUEST_LENGTH = 9000;
 
 export const PLACEHOLDER = 'To be confirmed';
 
 export const MESSAGES = {
   empty: 'Paste a project request to begin.',
-  tooLong: 'Request is too long (max 5,000 characters). Paste one request at a time.',
+  tooLong: 'Request is too long (max 10,000 characters). Paste one request at a time.',
   alreadyDetailed: 'This request is already detailed. Only minor gaps remain.',
   littleDetected: 'We found very little structure in this text. Check that it is a project request.',
   notice: 'BriefReady never assumes. Anything the client did not state is marked To be confirmed.',
+  pastDate: 'This date has already passed.',
 };
 
 /**
@@ -72,8 +74,6 @@ export function dedupeAndResolveOverlaps(items) {
   const ranged = items.filter((item) => item.start !== null && item.end !== null);
   const missing = items.filter((item) => item.start === null || item.end === null);
 
-  // Sort by length descending, then earlier start, then higher priority (1 before 3),
-  // then confirmed before unclear if identical range.
   const ranked = [...ranged].sort((a, b) => {
     const lenDiff = (b.end - b.start) - (a.end - a.start);
     if (lenDiff !== 0) return lenDiff;
@@ -96,11 +96,12 @@ export function dedupeAndResolveOverlaps(items) {
 }
 
 /**
- * Assign deterministic IDs to items after sorting/deduplication.
+ * Assign deterministic IDs and ensure `resolved` defaults to null.
  */
 export function assignItemIds(items) {
   return items.map((item, index) => ({
     ...item,
+    resolved: item.resolved ?? null,
     id: `${item.status}-${item.kind}-${index + 1}`,
   }));
 }
@@ -110,7 +111,7 @@ export function assignItemIds(items) {
  */
 export function sortQuestions(items) {
   return [...items]
-    .filter((item) => (item.status === 'unclear' || item.status === 'missing') && item.question)
+    .filter((item) => Boolean(item.question))
     .sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
       const posA = a.start === null ? Number.MAX_SAFE_INTEGER : a.start;
@@ -118,4 +119,42 @@ export function sortQuestions(items) {
       if (posA !== posB) return posA - posB;
       return 0;
     });
+}
+
+/**
+ * Pure helper for the StatusRing SVG donut.
+ * Returns { total, segments } where segments appear in order:
+ * confirmed, unclear, missing, and their lengths sum to `circumference`.
+ * When total is 0, returns { total: 0, segments: [] } with no division by zero.
+ */
+export function computeStatusRingSegments(counts, circumference) {
+  const confirmed = Math.max(0, Number(counts?.confirmed) || 0);
+  const unclear = Math.max(0, Number(counts?.unclear) || 0);
+  const missing = Math.max(0, Number(counts?.missing) || 0);
+  const total = confirmed + unclear + missing;
+
+  if (total === 0 || circumference <= 0) {
+    return { total: 0, segments: [] };
+  }
+
+  const ordered = [
+    { status: 'confirmed', count: confirmed },
+    { status: 'unclear', count: unclear },
+    { status: 'missing', count: missing },
+  ];
+
+  let offset = 0;
+  const segments = ordered.map((entry) => {
+    const length = (entry.count / total) * circumference;
+    const segment = {
+      status: entry.status,
+      count: entry.count,
+      length,
+      offset,
+    };
+    offset += length;
+    return segment;
+  });
+
+  return { total, segments };
 }

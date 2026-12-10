@@ -1,11 +1,24 @@
 import { MESSAGES } from '../engine/utils.js';
+import { useSpotlight, useTilt } from '../hooks/useSpotlight.js';
+import AnimatedCounter from './AnimatedCounter.jsx';
+import { SparkleIcon } from './icons.jsx';
 import ItemCard from './ItemCard.jsx';
+import StatusRing from './StatusRing.jsx';
 
 const GROUPS = [
   { key: 'confirmed', title: 'Confirmed' },
   { key: 'unclear', title: 'Unclear' },
   { key: 'missing', title: 'Missing' },
 ];
+
+function SummaryStatPill({ status, label, count }) {
+  const tiltRef = useTilt(4);
+  return (
+    <span ref={tiltRef} className={`summary-pill status-${status} fx-tilt`}>
+      {label}: <AnimatedCounter value={count} />
+    </span>
+  );
+}
 
 export default function ReviewPane({
   items,
@@ -14,27 +27,30 @@ export default function ReviewPane({
   onToggleHighlight,
 }) {
   const { counts, alreadyDetailed, littleDetected } = meta;
+  const spotlightRef = useSpotlight();
 
   return (
-    <section className="review-pane" aria-labelledby="review-pane-heading">
+    <section
+      ref={spotlightRef}
+      className="review-pane fx-spotlight"
+      aria-labelledby="review-pane-heading"
+    >
       <div className="review-header">
         <h2 id="review-pane-heading">Review</h2>
-        <div className="summary-counts" aria-label="Summary counts">
-          <span className="summary-pill status-confirmed">
-            Confirmed: {counts.confirmed}
-          </span>
-          <span className="summary-pill status-unclear">
-            Unclear: {counts.unclear}
-          </span>
-          <span className="summary-pill status-missing">
-            Missing: {counts.missing}
-          </span>
+        <div className="summary-visual-row">
+          <StatusRing counts={counts} />
+          <div className="summary-counts" aria-label="Summary counts">
+            <SummaryStatPill status="confirmed" label="Confirmed" count={counts.confirmed} />
+            <SummaryStatPill status="unclear" label="Unclear" count={counts.unclear} />
+            <SummaryStatPill status="missing" label="Missing" count={counts.missing} />
+          </div>
         </div>
       </div>
 
       {alreadyDetailed && (
         <p className="status-banner status-banner-detailed" role="status">
-          {MESSAGES.alreadyDetailed}
+          <SparkleIcon className="detailed-sparkle fx-sparkles" size={16} />
+          <span>{MESSAGES.alreadyDetailed}</span>
         </p>
       )}
 
@@ -54,10 +70,11 @@ export default function ReviewPane({
               {group.title} ({groupItems.length})
             </h3>
             <ul className="item-list">
-              {groupItems.map((item) => (
+              {groupItems.map((item, index) => (
                 <ItemCard
                   key={item.id}
                   item={item}
+                  index={index}
                   isHighlighted={highlightedId === item.id}
                   onToggleHighlight={onToggleHighlight}
                 />

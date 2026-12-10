@@ -1,11 +1,24 @@
 const WEB_OR_APP_RE = /\b(?:website|web site|site|landing page|web app|web application|mobile app|android app|ios app|app|application|online store|storefront)\b/i;
-const WEBSITE_RE = /\b(?:website|web site|site|landing page|online store|storefront|web app|web application)\b/i;
+const WEBSITE_OR_WEB_APP_RE = /\b(?:website|web site|site|landing page|web app|web application|online store|storefront)\b/i;
+const SOFTWARE_RE = /\b(?:website|web site|site|landing page|web app|web application|mobile app|android app|ios app|app|application|online store|storefront|software|dashboard|portal)\b/i;
 const LANDING_PAGE_RE = /\blanding page\b/i;
-const MULTI_PAGE_WEB_RE = /\b(?:website|web site|site|web app|web application|mobile app|android app|ios app|app|application|online store|storefront)\b/i;
-const DESIGN_RE = /\b(?:logo|poster|flyer|brochure|banner|ui design|brand identity|wireframe|mockup|prototype|thumbnail|pitch deck)\b/i;
+const DESIGN_OR_VIDEO_RE = /\b(?:logo|poster|flyer|brochure|banner|ui design|brand identity|wireframe|mockup|prototype|thumbnail|pitch deck|video|promo video|explainer video)\b/i;
+const WRITING_OR_CONTENT_RE = /\b(?:article|articles|blog post|blog posts|case study|whitepaper|report|newsletter|product description|product descriptions|copywriting|copy|documentation|user guide|social media posts|instagram posts)\b/i;
+const DESIGN_VIDEO_WRITING_RE = /\b(?:logo|poster|flyer|brochure|banner|ui design|brand identity|wireframe|mockup|prototype|thumbnail|pitch deck|video|promo video|explainer video|article|articles|blog post|blog posts|case study|whitepaper|report|newsletter|product description|product descriptions|copywriting|documentation|user guide|social media posts|instagram posts)\b/i;
+const VIDEO_RE = /\b(?:video|promo video|explainer video)\b/i;
 const CONTENT_INVOLVED_RE = /\b(?:website|web site|site|landing page|web app|mobile app|app|poster|flyer|brochure|banner|video|presentation|pitch deck|blog|article|report|newsletter|copy|text|images|photos|content)\b/i;
-const HOSTING_MENTIONED_RE = /\b(?:hosting|domain|vercel|netlify|cpanel|aws|cloudflare|godaddy|namecheap|self-hosted)\b/i;
+const PAYMENT_BOOKING_ECOM_RE = /\b(?:payment|payments|payment gateway|checkout|shopping cart|cart|booking|appointment booking|booking system|e-commerce|ecommerce|online store|storefront)\b/i;
+
+const CONTENT_VOLUME_RE = /\b\d+\s*(?:words?|posts?|articles?|descriptions?|slides?|emails?|pages?|items?)\b/i;
+const VIDEO_LENGTH_OR_COUNT_RE = /\b\d+\s*(?:seconds?|secs?|minutes?|mins?|videos?)\b/i;
+const DEVICES_MENTIONED_RE = /\b(?:mobile-friendly|mobile friendly|mobile|responsive|desktop|tablet|browser|cross-browser)\b/i;
+const PAYMENT_SERVICE_MENTIONED_RE = /\b(?:stripe|razorpay|paypal|paytm|cashfree|calendly|cal\.com|shopify|woocommerce|square)\b/i;
+const LANGUAGE_MENTIONED_RE = /\b(?:english|hindi|spanish|french|german|tamil|telugu|marathi|bengali|multilingual|bilingual|language|languages)\b/i;
+const HOSTING_MENTIONED_RE = /\b(?:hosting|domain|deployment|deploy|vercel|netlify|cpanel|aws|cloudflare|godaddy|namecheap|self-hosted)\b/i;
 const REVISIONS_MENTIONED_RE = /\b(?:revisions?|rounds? of changes|edits included)\b/i;
+const APPROVER_MENTIONED_RE = /\b(?:point of contact|poc|approver|approved by|sign-off|sign off)\b/i;
+const PAYMENT_TERMS_MENTIONED_RE = /\b(?:milestone|milestones|upfront|advance|deposit|installment|payment terms|50%|net\s*\d+)\b/i;
+const SUPPORT_MENTIONED_RE = /\b(?:support|maintenance|retainer|amc|after delivery|post-launch)\b/i;
 
 function hasConfirmedKind(items, kind) {
   return items.some((item) => item.status === 'confirmed' && item.kind === kind);
@@ -15,8 +28,9 @@ function hasAnyKind(items, kind) {
   return items.some((item) => item.kind === kind);
 }
 
-// Expected decisions from PRD FR-5.
-// Do not add a Missing item when an Unclear item already covers the same decision kind.
+// Expanded expected decisions from PRD FR-6.
+// A decision is added only when its trigger applies to the detected project type
+// and the request does not already settle it (or cover it via an Unclear item).
 export const EXPECTED_DECISIONS = [
   {
     kind: 'deliverable',
@@ -32,8 +46,10 @@ export const EXPECTED_DECISIONS = [
     question: 'How many pages or screens are needed, and what should each one be?',
     shouldAsk: (text, items) => {
       const hasWebOrApp = WEB_OR_APP_RE.test(text);
-      const isLandingOnly = LANDING_PAGE_RE.test(text) && !/\b(?:website|web site|app|application|storefront|online store)\b/i.test(text);
-      return hasWebOrApp && !isLandingOnly && MULTI_PAGE_WEB_RE.test(text) && !hasAnyKind(items, 'pages');
+      const isLandingOnly =
+        LANDING_PAGE_RE.test(text) &&
+        !/\b(?:website|web site|app|application|storefront|online store)\b/i.test(text);
+      return hasWebOrApp && !isLandingOnly && !hasAnyKind(items, 'pages');
     },
   },
   {
@@ -41,7 +57,7 @@ export const EXPECTED_DECISIONS = [
     label: 'Features / functionality',
     priority: 1,
     question: 'Which specific features or functionality must be included?',
-    shouldAsk: (text, items) => WEB_OR_APP_RE.test(text) && !hasAnyKind(items, 'feature'),
+    shouldAsk: (text, items) => SOFTWARE_RE.test(text) && !hasAnyKind(items, 'feature'),
   },
   {
     kind: 'deadline',
@@ -51,14 +67,43 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (_text, items) => !hasAnyKind(items, 'deadline'),
   },
   {
-    kind: 'content',
-    label: 'Content provider (text, images)',
+    kind: 'platform',
+    label: 'Platform / technology preference',
     priority: 2,
-    question: 'Who will provide the text, images, and other content?',
+    question: 'Which platform or technology do you prefer (or do you have no preference)?',
+    shouldAsk: (text, items) => SOFTWARE_RE.test(text) && !hasAnyKind(items, 'platform'),
+  },
+  {
+    kind: 'content',
+    label: 'Content provider (text, images, logo)',
+    priority: 2,
+    question: 'Who will provide the text, images, logo, and other content?',
     shouldAsk: (text, items) =>
       CONTENT_INVOLVED_RE.test(text) &&
       !hasConfirmedKind(items, 'responsibility') &&
       !hasAnyKind(items, 'content'),
+  },
+  {
+    kind: 'content',
+    label: 'Content volume (word count, number of posts or items)',
+    priority: 2,
+    question: 'What quantity or volume is needed (such as word count, number of posts, or items)?',
+    shouldAsk: (text) => WRITING_OR_CONTENT_RE.test(text) && !CONTENT_VOLUME_RE.test(text),
+  },
+  {
+    kind: 'format',
+    label: 'Delivery format and source files',
+    priority: 2,
+    question: 'Which delivery file formats and source files do you need at handover?',
+    shouldAsk: (text, items) =>
+      DESIGN_VIDEO_WRITING_RE.test(text) && !hasAnyKind(items, 'format'),
+  },
+  {
+    kind: 'other',
+    label: 'Video length and number of videos',
+    priority: 2,
+    question: 'How many videos are needed and what is the target length of each?',
+    shouldAsk: (text) => VIDEO_RE.test(text) && !VIDEO_LENGTH_OR_COUNT_RE.test(text),
   },
   {
     kind: 'done',
@@ -76,12 +121,52 @@ export const EXPECTED_DECISIONS = [
   },
   {
     kind: 'design',
-    label: 'Branding / design references',
+    label: 'Branding assets / design references',
     priority: 3,
-    question: 'Do you have brand guidelines, colours, or 1 to 2 design references to follow?',
+    question: 'Do you have brand assets (logo, colours, guidelines) or 1 to 2 design references?',
     shouldAsk: (text, items) =>
-      (WEB_OR_APP_RE.test(text) || DESIGN_RE.test(text)) &&
+      (WEB_OR_APP_RE.test(text) || DESIGN_OR_VIDEO_RE.test(text)) &&
       !hasAnyKind(items, 'design'),
+  },
+  {
+    kind: 'constraint',
+    label: 'Devices and browsers (mobile, responsive)',
+    priority: 3,
+    question: 'Which devices and screen sizes must be supported (mobile, tablet, desktop)?',
+    shouldAsk: (text) => WEB_OR_APP_RE.test(text) && !DEVICES_MENTIONED_RE.test(text),
+  },
+  {
+    kind: 'feature',
+    label: 'Payment gateway / third-party services',
+    priority: 3,
+    question: 'Which payment gateway or third-party booking/e-commerce service should be integrated?',
+    shouldAsk: (text) =>
+      PAYMENT_BOOKING_ECOM_RE.test(text) && !PAYMENT_SERVICE_MENTIONED_RE.test(text),
+  },
+  {
+    kind: 'other',
+    label: 'Target audience',
+    priority: 3,
+    question: 'Who is the primary target audience for this project?',
+    shouldAsk: (text, items) =>
+      (WEB_OR_APP_RE.test(text) || WRITING_OR_CONTENT_RE.test(text) || VIDEO_RE.test(text)) &&
+      !items.some((item) => item.status === 'confirmed' && item.label === 'Target audience'),
+  },
+  {
+    kind: 'other',
+    label: 'Language(s)',
+    priority: 3,
+    question: 'Which language(s) should the content and interface support?',
+    shouldAsk: (text) =>
+      (WEBSITE_OR_WEB_APP_RE.test(text) || WRITING_OR_CONTENT_RE.test(text)) &&
+      !LANGUAGE_MENTIONED_RE.test(text),
+  },
+  {
+    kind: 'other',
+    label: 'Hosting / domain / deployment',
+    priority: 3,
+    question: 'Do you already have a domain and hosting, or do those need to be set up?',
+    shouldAsk: (text) => WEBSITE_OR_WEB_APP_RE.test(text) && !HOSTING_MENTIONED_RE.test(text),
   },
   {
     kind: 'other',
@@ -92,25 +177,30 @@ export const EXPECTED_DECISIONS = [
   },
   {
     kind: 'other',
-    label: 'Hosting / domain',
+    label: 'Who approves the work (point of contact)',
     priority: 3,
-    question: 'Do you already have a domain and hosting, or do those need to be set up?',
-    shouldAsk: (text) => WEBSITE_RE.test(text) && !HOSTING_MENTIONED_RE.test(text),
+    question: 'Who will be the main point of contact to review and approve the work?',
+    shouldAsk: (text) => !APPROVER_MENTIONED_RE.test(text),
+  },
+  {
+    kind: 'budget',
+    label: 'Payment terms / milestones',
+    priority: 3,
+    question: 'What payment terms or milestone schedule do you prefer?',
+    shouldAsk: (text) => !PAYMENT_TERMS_MENTIONED_RE.test(text),
   },
   {
     kind: 'other',
-    label: 'Target audience',
+    label: 'Support or maintenance after delivery',
     priority: 3,
-    question: 'Who is the primary target audience for this project?',
-    shouldAsk: (text, items) =>
-      (WEB_OR_APP_RE.test(text) || CONTENT_INVOLVED_RE.test(text)) &&
-      !items.some((item) => item.status === 'confirmed' && item.label === 'Target audience'),
+    question: 'Will you need ongoing support or maintenance after delivery?',
+    shouldAsk: (text) => WEB_OR_APP_RE.test(text) && !SUPPORT_MENTIONED_RE.test(text),
   },
 ];
 
 /**
  * Evaluate expected decisions against current Confirmed and Unclear items,
- * returning Missing items (always null quote and offsets).
+ * returning Missing items (always null quote, offsets, and resolved).
  */
 export function detectMissingDecisions(text, existingItems) {
   const missing = [];
@@ -126,6 +216,7 @@ export function detectMissingDecisions(text, existingItems) {
         end: null,
         priority: rule.priority,
         question: rule.question,
+        resolved: null,
       });
     }
   }

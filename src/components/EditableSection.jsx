@@ -1,3 +1,6 @@
+import { useEffect, useRef } from 'react';
+import { useReveal } from '../hooks/useReveal.js';
+import { useSpotlight } from '../hooks/useSpotlight.js';
 import CopyButton from './CopyButton.jsx';
 
 export default function EditableSection({
@@ -6,10 +9,34 @@ export default function EditableSection({
   value,
   onChange,
   copyLabel = 'Copy',
-  rows = 8,
+  rows = 6,
 }) {
+  const textareaRef = useRef(null);
+  const [revealRef, isRevealed] = useReveal();
+  const spotlightRef = useSpotlight();
+
+  function setSectionRefs(node) {
+    revealRef.current = node;
+    spotlightRef.current = node;
+  }
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const maxPx = Math.min(384, Math.round(window.innerHeight * 0.48));
+    const nextHeight = Math.min(el.scrollHeight + 2, maxPx);
+    if (nextHeight > 0) {
+      el.style.height = `${nextHeight}px`;
+    }
+  }, [value]);
+
   return (
-    <section className="editable-section" aria-labelledby={`${id}-heading`}>
+    <section
+      ref={setSectionRefs}
+      className={`editable-section fx-spotlight fx-reveal ${isRevealed ? 'is-revealed' : ''}`}
+      aria-labelledby={`${id}-heading`}
+    >
       <div className="editable-header">
         <h3 id={`${id}-heading`}>{title}</h3>
         <CopyButton text={value} label={copyLabel} />
@@ -18,8 +45,9 @@ export default function EditableSection({
         {title}
       </label>
       <textarea
+        ref={textareaRef}
         id={id}
-        className="editable-textarea"
+        className="editable-textarea fx-scrollbars"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={rows}
