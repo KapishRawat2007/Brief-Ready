@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import AppShell from './components/AppShell.jsx';
 import BackgroundFX from './components/BackgroundFX.jsx';
 import EditableSection from './components/EditableSection.jsx';
 import { SparkleIcon } from './components/icons.jsx';
@@ -10,6 +11,9 @@ import ReviewPane from './components/ReviewPane.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import { analyzeRequest } from './engine/analyze.js';
 import { MAX_REQUEST_LENGTH, MESSAGES } from './engine/utils.js';
+import { triggerButtonRipple } from './hooks/ripple.js';
+import { useSpotlight } from './hooks/useSpotlight.js';
+import { useTheme } from './hooks/useTheme.js';
 
 const EMPTY_EDITS = {
   brief: '',
@@ -26,19 +30,6 @@ function getTodayLocalISO() {
   return `${year}-${month}-${day}`;
 }
 
-function getInitialTheme() {
-  if (typeof document !== 'undefined') {
-    const current = document.documentElement.getAttribute('data-theme');
-    if (current === 'dark' || current === 'light') {
-      return current;
-    }
-  }
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-  return 'light';
-}
-
 function prefersReducedMotion() {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -51,28 +42,13 @@ export default function App() {
   const [edits, setEdits] = useState(EMPTY_EDITS);
   const [highlightedId, setHighlightedId] = useState(null);
   const [view, setView] = useState('input');
+  const [scanKey, setScanKey] = useState(0);
   const [isLeavingInput, setIsLeavingInput] = useState(false);
   const [error, setError] = useState('');
   const [pendingOverwrite, setPendingOverwrite] = useState(null);
-  const [theme, setTheme] = useState(getInitialTheme);
-  const [themeOverridden, setThemeOverridden] = useState(false);
   const transitionTimerRef = useRef(null);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
-
-  useEffect(() => {
-    if (themeOverridden || typeof window === 'undefined' || !window.matchMedia) {
-      return undefined;
-    }
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    function handleChange(event) {
-      setTheme(event.matches ? 'dark' : 'light');
-    }
-    media.addEventListener('change', handleChange);
-    return () => media.removeEventListener('change', handleChange);
-  }, [themeOverridden]);
+  const inputSpotlightRef = useSpotlight();
+  const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
     return () => {
@@ -105,6 +81,7 @@ export default function App() {
     setPendingOverwrite(null);
     setError('');
     setIsLeavingInput(false);
+    setScanKey((prev) => prev + 1);
     setView('result');
   }
 
@@ -159,13 +136,15 @@ export default function App() {
     setPendingOverwrite(null);
   }
 
-  function handleConfirmOverwrite() {
+  function handleConfirmOverwrite(event) {
+    triggerButtonRipple(event);
     const nextDate = pendingOverwrite?.nextDate || referenceDate;
     setReferenceDate(nextDate);
     runAnalysisWithTransition(text, nextDate);
   }
 
-  function handleCancelOverwrite() {
+  function handleCancelOverwrite(event) {
+    triggerButtonRipple(event);
     setPendingOverwrite(null);
     if (analysis) {
       setView('result');
@@ -192,7 +171,8 @@ export default function App() {
     setPendingOverwrite(null);
   }
 
-  function handleReset() {
+  function handleReset(event) {
+    triggerButtonRipple(event);
     if (transitionTimerRef.current) {
       clearTimeout(transitionTimerRef.current);
     }
@@ -203,11 +183,13 @@ export default function App() {
     setHighlightedId(null);
     setPendingOverwrite(null);
     setIsLeavingInput(false);
+    setScanKey(0);
     setError('');
     setView('input');
   }
 
-  function handleEditRequest() {
+  function handleEditRequest(event) {
+    triggerButtonRipple(event);
     setIsLeavingInput(false);
     setView('input');
     setError('');
@@ -229,150 +211,161 @@ export default function App() {
     setHighlightedId((prev) => (prev === id ? null : id));
   }
 
-  function handleToggleTheme() {
-    setThemeOverridden(true);
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }
-
   const highlightedItem =
     analysis && highlightedId
       ? analysis.items.find((item) => item.id === highlightedId) || null
       : null;
 
+  const headerContent = (
+    <>
+      <div className="brand-row">
+        <div className="brand-block">
+          <h1 className="app-title">
+            <SparkleIcon className="brand-sparkle fx-sparkles" size={22} />
+            <span className="gradient-title fx-title-shimmer">
+              <span className="gradient-title-base">BriefReady</span>
+              <span className="gradient-title-glow" aria-hidden="true">
+                BriefReady
+              </span>
+            </span>
+          </h1>
+          <p className="app-subtitle">
+            Paste a vague client request. Get a clear, honest brief.
+          </p>
+          <div className="hero-accent-line" aria-hidden="true" />
+        </div>
+        <div className="header-actions">
+          {view === 'result' && (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary fx-ripple"
+                onClick={handleEditRequest}
+              >
+                Edit request
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary fx-ripple"
+                onClick={handleReset}
+              >
+                Reset
+              </button>
+            </>
+          )}
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
+      </div>
+      <NoAssumptionsNotice />
+    </>
+  );
+
+  const footerContent = (
+    <p className="footer-text">
+      BriefReady runs in your browser. Nothing is saved or sent anywhere.
+    </p>
+  );
+
   return (
     <>
       <BackgroundFX />
-      <div className="app-shell">
-        <header className="app-header hero-enter">
-          <div className="brand-row">
-            <div className="brand-block">
-              <h1 className="app-title">
-                <SparkleIcon className="brand-sparkle" size={22} />
-                <span className="gradient-title">BriefReady</span>
-              </h1>
-              <p className="app-subtitle">
-                Paste a vague client request. Get a clear, honest brief.
-              </p>
-              <div className="hero-accent-line" aria-hidden="true" />
-            </div>
-            <div className="header-actions">
-              {view === 'result' && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={handleEditRequest}
-                  >
-                    Edit request
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={handleReset}
-                  >
-                    Reset
-                  </button>
-                </>
-              )}
-              <ThemeToggle theme={theme} onToggle={handleToggleTheme} />
+      <AppShell header={headerContent} footer={footerContent}>
+        {pendingOverwrite && (
+          <div className="confirm-banner" role="alertdialog" aria-labelledby="overwrite-title">
+            <p id="overwrite-title" className="confirm-text">
+              You have edited the draft. Re-analysing will replace your edits.
+            </p>
+            <div className="button-row">
+              <button
+                type="button"
+                className="btn btn-primary fx-grad-border fx-ripple"
+                onClick={handleConfirmOverwrite}
+              >
+                Replace edits
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary fx-ripple"
+                onClick={handleCancelOverwrite}
+              >
+                Keep my edits
+              </button>
             </div>
           </div>
-          <NoAssumptionsNotice />
-        </header>
+        )}
 
-        <main className="app-main">
-          {pendingOverwrite && (
-            <div className="confirm-banner" role="alertdialog" aria-labelledby="overwrite-title">
-              <p id="overwrite-title" className="confirm-text">
-                You have edited the draft. Re-analysing will replace your edits.
-              </p>
-              <div className="button-row">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleConfirmOverwrite}
-                >
-                  Replace edits
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleCancelOverwrite}
-                >
-                  Keep my edits
-                </button>
-              </div>
+        {view === 'input' && (
+          <section
+            ref={inputSpotlightRef}
+            className={`input-panel fx-spotlight fx-grad-border ${isLeavingInput ? 'view-leaving' : 'view-enter'}`}
+            aria-label="Request input"
+          >
+            <RequestInput
+              text={text}
+              referenceDate={referenceDate}
+              onChange={handleTextChange}
+              onReferenceDateChange={handleReferenceDateChange}
+              onAnalyze={handleAnalyze}
+              onClear={handleClear}
+              onSelectSample={handleSelectSample}
+              error={error}
+            />
+          </section>
+        )}
+
+        {view === 'result' && analysis && (
+          <div className="result-view-enter">
+            <div className="result-toolbar">
+              <ReferenceDate value={referenceDate} onChange={handleReferenceDateChange} />
             </div>
-          )}
-
-          {view === 'input' && (
-            <section
-              className={`input-panel ${isLeavingInput ? 'view-leaving' : 'view-enter'}`}
-              aria-label="Request input"
-            >
-              <RequestInput
+            <div className="result-layout">
+              <OriginalPane
                 text={text}
-                referenceDate={referenceDate}
-                onChange={handleTextChange}
-                onReferenceDateChange={handleReferenceDateChange}
-                onAnalyze={handleAnalyze}
-                onClear={handleClear}
-                onSelectSample={handleSelectSample}
-                error={error}
+                highlightedItem={highlightedItem}
+                scanKey={scanKey}
               />
-            </section>
-          )}
 
-          {view === 'result' && analysis && (
-            <div className="result-view-enter">
-              <div className="result-toolbar">
-                <ReferenceDate value={referenceDate} onChange={handleReferenceDateChange} />
-              </div>
-              <div className="result-layout">
-                <OriginalPane text={text} highlightedItem={highlightedItem} />
+              <div className="right-column">
+                <ReviewPane
+                  items={analysis.items}
+                  meta={analysis.meta}
+                  highlightedId={highlightedId}
+                  onToggleHighlight={handleToggleHighlight}
+                />
 
-                <div className="right-column">
-                  <ReviewPane
-                    items={analysis.items}
-                    meta={analysis.meta}
-                    highlightedId={highlightedId}
-                    onToggleHighlight={handleToggleHighlight}
+                <div className="draft-sections">
+                  <EditableSection
+                    id="brief-editor"
+                    title="Draft brief"
+                    value={edits.brief}
+                    onChange={handleBriefChange}
+                    copyLabel="Copy brief"
+                    rows={8}
                   />
 
-                  <div className="draft-sections">
-                    <EditableSection
-                      id="brief-editor"
-                      title="Draft brief"
-                      value={edits.brief}
-                      onChange={handleBriefChange}
-                      copyLabel="Copy brief"
-                      rows={11}
-                    />
+                  <EditableSection
+                    id="checklist-editor"
+                    title="Deliverables checklist"
+                    value={edits.checklist}
+                    onChange={handleChecklistChange}
+                    copyLabel="Copy checklist"
+                    rows={4}
+                  />
 
-                    <EditableSection
-                      id="checklist-editor"
-                      title="Deliverables checklist"
-                      value={edits.checklist}
-                      onChange={handleChecklistChange}
-                      copyLabel="Copy checklist"
-                      rows={5}
-                    />
-
-                    <EditableSection
-                      id="questions-editor"
-                      title="Questions for the client"
-                      value={edits.questions}
-                      onChange={handleQuestionsChange}
-                      copyLabel="Copy questions"
-                      rows={10}
-                    />
-                  </div>
+                  <EditableSection
+                    id="questions-editor"
+                    title="Questions for the client"
+                    value={edits.questions}
+                    onChange={handleQuestionsChange}
+                    copyLabel="Copy questions"
+                    rows={6}
+                  />
                 </div>
               </div>
             </div>
-          )}
-        </main>
-      </div>
+          </div>
+        )}
+      </AppShell>
     </>
   );
 }

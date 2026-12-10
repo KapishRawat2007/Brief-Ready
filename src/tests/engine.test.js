@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { SAMPLES } from '../data/samples.js';
 import { analyzeRequest } from '../engine/analyze.js';
 import { resolveDate } from '../engine/dateResolver.js';
-import { MAX_REQUEST_LENGTH, PLACEHOLDER } from '../engine/utils.js';
+import { MAX_REQUEST_LENGTH, PLACEHOLDER, computeStatusRingSegments } from '../engine/utils.js';
 
 const REF_DATE = '2026-12-10'; // Thursday, 10 December 2026
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -289,5 +289,20 @@ describe('BriefReady engine - PRD v1.1 suite', () => {
     const start = performance.now();
     analyzeRequest(largeInput, { referenceDate: REF_DATE });
     expect(performance.now() - start).toBeLessThan(300);
+  });
+
+  it('13. computes status ring segments cleanly for non-zero and zero totals', () => {
+    const circumference = 2 * Math.PI * 25;
+    const nonZero = computeStatusRingSegments({ confirmed: 3, unclear: 2, missing: 5 }, circumference);
+
+    expect(nonZero.total).toBe(10);
+    expect(nonZero.segments.map((s) => s.status)).toEqual(['confirmed', 'unclear', 'missing']);
+    const sumLengths = nonZero.segments.reduce((sum, s) => sum + s.length, 0);
+    expect(sumLengths).toBeCloseTo(circumference, 6);
+
+    // Zero total returns no segments and never divides by zero
+    const zeroRes = computeStatusRingSegments({ confirmed: 0, unclear: 0, missing: 0 }, circumference);
+    expect(zeroRes.total).toBe(0);
+    expect(zeroRes.segments).toEqual([]);
   });
 });

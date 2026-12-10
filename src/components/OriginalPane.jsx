@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
+import { useSpotlight } from '../hooks/useSpotlight.js';
 
-export default function OriginalPane({ text, highlightedItem }) {
+export default function OriginalPane({ text, highlightedItem, scanKey = 0 }) {
   const markRef = useRef(null);
+  const spotlightRef = useSpotlight();
 
   useEffect(() => {
     if (markRef.current && typeof markRef.current.scrollIntoView === 'function') {
@@ -36,7 +38,14 @@ export default function OriginalPane({ text, highlightedItem }) {
   }
 
   return (
-    <section className="pane original-pane" aria-labelledby="original-pane-heading">
+    <section
+      ref={spotlightRef}
+      className="pane original-pane fx-spotlight fx-scrollbars"
+      aria-labelledby="original-pane-heading"
+    >
+      {scanKey > 0 && (
+        <div key={scanKey} className="scan-beam fx-scan-beam" aria-hidden="true" />
+      )}
       <div className="pane-header">
         <h2 id="original-pane-heading">Original request</h2>
         <p className="pane-hint">Click any Confirmed or Unclear badge to highlight its quote.</p>

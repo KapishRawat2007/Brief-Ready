@@ -120,3 +120,41 @@ export function sortQuestions(items) {
       return 0;
     });
 }
+
+/**
+ * Pure helper for the StatusRing SVG donut.
+ * Returns { total, segments } where segments appear in order:
+ * confirmed, unclear, missing, and their lengths sum to `circumference`.
+ * When total is 0, returns { total: 0, segments: [] } with no division by zero.
+ */
+export function computeStatusRingSegments(counts, circumference) {
+  const confirmed = Math.max(0, Number(counts?.confirmed) || 0);
+  const unclear = Math.max(0, Number(counts?.unclear) || 0);
+  const missing = Math.max(0, Number(counts?.missing) || 0);
+  const total = confirmed + unclear + missing;
+
+  if (total === 0 || circumference <= 0) {
+    return { total: 0, segments: [] };
+  }
+
+  const ordered = [
+    { status: 'confirmed', count: confirmed },
+    { status: 'unclear', count: unclear },
+    { status: 'missing', count: missing },
+  ];
+
+  let offset = 0;
+  const segments = ordered.map((entry) => {
+    const length = (entry.count / total) * circumference;
+    const segment = {
+      status: entry.status,
+      count: entry.count,
+      length,
+      offset,
+    };
+    offset += length;
+    return segment;
+  });
+
+  return { total, segments };
+}

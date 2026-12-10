@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { triggerButtonRipple } from '../hooks/ripple.js';
 import { AnimatedCheckIcon, CopyIcon } from './icons.jsx';
 
 function copyWithFallback(text) {
@@ -30,7 +31,8 @@ export default function CopyButton({ text, label = 'Copy' }) {
     };
   }, []);
 
-  async function handleCopy() {
+  async function handleCopy(event) {
+    triggerButtonRipple(event);
     let success = false;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       try {
@@ -56,7 +58,7 @@ export default function CopyButton({ text, label = 'Copy' }) {
 
   return (
     <div className="copy-control">
-      <button type="button" className="btn btn-secondary btn-small" onClick={handleCopy}>
+      <button type="button" className="btn btn-secondary btn-small fx-ripple" onClick={handleCopy}>
         {copied ? <AnimatedCheckIcon /> : <CopyIcon />}
         <span>{copied ? 'Copied' : label}</span>
       </button>

@@ -4,6 +4,7 @@ export default function BackgroundFX() {
       <div className="bg-blob bg-blob-1" />
       <div className="bg-blob bg-blob-2" />
       <div className="bg-blob bg-blob-3" />
+      <div className="grain-overlay fx-grain" />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { useSpotlight } from '../hooks/useSpotlight.js';
 import DateChip from './DateChip.jsx';
 import StatusBadge from './StatusBadge.jsx';
 
@@ -9,10 +10,12 @@ export default function ItemCard({
 }) {
   const hasRange = item.start !== null && item.end !== null;
   const cappedIndex = Math.min(index, 24);
+  const spotlightRef = useSpotlight();
 
   return (
     <li
-      className={`item-card item-status-${item.status} ${isHighlighted ? 'item-card-highlighted' : ''}`}
+      ref={spotlightRef}
+      className={`item-card fx-spotlight item-status-${item.status} ${isHighlighted ? 'item-card-highlighted' : ''}`}
       style={{ '--i': cappedIndex }}
     >
       <div className="item-card-header">
