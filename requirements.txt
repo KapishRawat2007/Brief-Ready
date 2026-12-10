@@ -1,0 +1,57 @@
+# ============================================================================
+# BriefReady - dependency reference
+# ----------------------------------------------------------------------------
+# This is a JavaScript project (React + Vite). There is NO Python.
+# The real dependency manifest is package.json (managed by npm) and
+# package-lock.json. Synced on 10 December 2026.
+# Do not use pip. Do not add packages without explicit approval.
+# ============================================================================
+
+# --- Runtime environment ---
+# package.json currently has no "engines" field.
+# Verified locally on: Node v26.13.0, npm 11.20.0
+# Intended baseline: Node >= 20 LTS
+
+# --- Runtime dependencies (from package.json + package-lock.json) ---
+react                 # spec: ^19.3.1 | installed: 19.3.1 (UI library)
+react-dom             # spec: ^19.3.1 | installed: 19.3.1 (React DOM renderer)
+
+# --- Dev dependencies (allowed by v1.2 spec) ---
+vite                  # spec: ^8.4.0  | installed: 8.4.2 (dev server & bundler)
+@vitejs/plugin-react  # spec: ^6.3.0  | installed: 6.3.1 (React support for Vite)
+vitest                # spec: ^5.1.2  | installed: 5.1.2 (engine unit tests)
+
+# --- Dev dependencies installed by Vite template (NOT on v1.2 allowed list) ---
+oxlint                # spec: ^1.94.0 | installed: 1.97.0 — NOT ALLOWED / needs review
+                      #   (installed by create-vite@9.4.0 and wired to "npm run lint"
+                      #    in package.json instead of eslint; eslint is not installed)
+@types/react          # spec: ^19.3.0 | installed: 19.3.3 — NOT ALLOWED / needs review
+                      #   (installed by Vite template; project uses JS/JSX only)
+@types/react-dom      # spec: ^19.3.0 | installed: 19.3.0 — NOT ALLOWED / needs review
+                      #   (installed by Vite template; project uses JS/JSX only)
+
+# --- Visuals: NO packages needed ---
+# Gradients, glass effect, dark mode, keyframe animations, counters and
+# icons are all done with plain CSS, small React components and inline SVG.
+# Fonts: system font stack only (no Google Fonts, no external requests).
+#
+# Browser built-ins used/allowed for effects (progressive enhancement):
+#   IntersectionObserver, Pointer Events, requestAnimationFrame,
+#   View Transitions API (document.startViewTransition), CSS @property,
+#   conic-gradient, backdrop-filter, dvh units, prefers-reduced-motion,
+#   inline SVG (stroke-dasharray animation, feTurbulence data URI for grain).
+
+# --- Dates: NO packages needed ---
+# Calendar date and weekday calculation uses plain JavaScript Date/Intl.
+# Do not install moment, dayjs, date-fns or chrono-node.
+
+# --- Explicitly NOT used in v1 ---
+# TypeScript, Tailwind, Framer Motion / GSAP / any animation library,
+# Lottie, confetti libraries, particle/3D/canvas libraries (tsparticles, three.js,
+# vanta, p5), tilt/ripple/parallax packages (vanilla-tilt, etc.), icon packages (lucide, react-icons, FontAwesome),
+# Redux/Zustand, React Router, UI kits (MUI, Chakra...), axios or any API client,
+# any LLM SDK, any database, IndexedDB wrappers (idb, Dexie), PDF libraries
+# (jsPDF, pdf-lib), analytics, auth libraries.
+
+# --- Hosting / tooling (no install needed) ---
+# Vercel (static deploy, not yet deployed), GitHub (https://github.com/KapishRawat2007/Brief-Ready.git)
