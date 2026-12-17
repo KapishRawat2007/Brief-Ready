@@ -146,15 +146,16 @@ describe('BriefReady engine - PRD v1.1 suite', () => {
     );
   });
 
-  it('9. source scan confirms zero forbidden storage, network, or raw HTML injection APIs in src/ and index.html', () => {
+  it('9. source scan confirms localStorage only in storage.js, zero forbidden APIs, and pure engine', () => {
     const files = [
       ...collectSourceFiles(SRC_DIR).filter(
-        (filePath) => !filePath.endsWith(`${path.sep}engine.test.js`),
+        (filePath) => !filePath.endsWith(`${path.sep}engine.test.js`) && !filePath.includes(`${path.sep}tests${path.sep}`),
       ),
       path.join(ROOT_DIR, 'index.html'),
     ];
-    const forbidden = [
-      /\blocalStorage\b/,
+    const storageFile = path.join(SRC_DIR, 'storage', 'storage.js');
+    const engineDir = path.join(SRC_DIR, 'engine') + path.sep;
+    const alwaysForbidden = [
       /\bsessionStorage\b/,
       /\bindexedDB\b/i,
       /\bfetch\s*\(/,
@@ -167,8 +168,15 @@ describe('BriefReady engine - PRD v1.1 suite', () => {
     expect(files.length).toBeGreaterThan(0);
     for (const filePath of files) {
       const content = fs.readFileSync(filePath, 'utf8');
-      for (const pattern of forbidden) {
+      for (const pattern of alwaysForbidden) {
         expect(pattern.test(content), `${pattern} found in ${filePath}`).toBe(false);
+      }
+      if (filePath !== storageFile) {
+        expect(/\blocalStorage\b/.test(content), `localStorage found outside storage.js in ${filePath}`).toBe(false);
+      }
+      if (filePath.startsWith(engineDir)) {
+        expect(/from\s+['"]react['"]/.test(content), `React import found in engine ${filePath}`).toBe(false);
+        expect(/\b(?:window|document)\b/.test(content), `DOM global found in engine ${filePath}`).toBe(false);
       }
     }
   });

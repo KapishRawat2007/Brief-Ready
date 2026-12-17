@@ -96,14 +96,31 @@ export function dedupeAndResolveOverlaps(items) {
 }
 
 /**
- * Assign deterministic IDs and ensure `resolved` defaults to null.
+ * Assign deterministic IDs (`req:<kind>:<start>`, `miss:<decisionKey>`, `dict:<questionId>`)
+ * and ensure Round 3 fields default cleanly.
  */
 export function assignItemIds(items) {
-  return items.map((item, index) => ({
-    ...item,
-    resolved: item.resolved ?? null,
-    id: `${item.status}-${item.kind}-${index + 1}`,
-  }));
+  return items.map((item, index) => {
+    let id = item.id;
+    if (!id) {
+      if (item.status === 'missing') {
+        id = item.decisionKey ? `miss:${item.decisionKey}` : `miss:${item.kind}:${index + 1}`;
+      } else {
+        id = `req:${item.kind}:${item.start}`;
+      }
+    }
+    return {
+      ...item,
+      id,
+      resolved: item.resolved ?? null,
+      source: item.source ?? 'request',
+      evidence: Array.isArray(item.evidence) ? item.evidence : [],
+      previousStatus: item.previousStatus ?? null,
+      conflict: item.conflict ?? null,
+      supersededEvidence: Array.isArray(item.supersededEvidence) ? item.supersededEvidence : [],
+      triggerKeyword: item.triggerKeyword ?? null,
+    };
+  });
 }
 
 /**

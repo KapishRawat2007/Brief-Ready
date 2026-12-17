@@ -1,15 +1,82 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSpotlight } from '../hooks/useSpotlight.js';
+import MarkVagueButton from './MarkVagueButton.jsx';
 
-export default function OriginalPane({ text, highlightedItem, scanKey = 0 }) {
+export default function OriginalPane({
+  text,
+  highlightedItem,
+  scanKey = 0,
+  onMarkVague,
+}) {
   const markRef = useRef(null);
+  const textBoxRef = useRef(null);
   const spotlightRef = useSpotlight();
+  const [selState, setSelState] = useState({ sourceText: '', selected: '', feedback: '' });
+  const selectedText = selState.sourceText === text ? selState.selected : '';
+  const markFeedback = selState.sourceText === text ? selState.feedback : '';
 
   useEffect(() => {
     if (markRef.current && typeof markRef.current.scrollIntoView === 'function') {
-      markRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      markRef.current.scrollIntoView({
+        block: 'nearest',
+        behavior: reduced ? 'auto' : 'smooth',
+      });
     }
   }, [highlightedItem]);
+
+  function handleSelectionCheck() {
+    if (typeof window === 'undefined' || !window.getSelection || !textBoxRef.current) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      setSelState((prev) => ({
+        sourceText: text,
+        selected: '',
+        feedback: prev.sourceText === text ? prev.feedback : '',
+      }));
+      return;
+    }
+    const anchor = sel.anchorNode;
+    const focus = sel.focusNode;
+    if (!textBoxRef.current.contains(anchor) || !textBoxRef.current.contains(focus)) {
+      setSelState((prev) => ({
+        sourceText: text,
+        selected: '',
+        feedback: prev.sourceText === text ? prev.feedback : '',
+      }));
+      return;
+    }
+    const raw = sel.toString().trim();
+    if (raw) {
+      setSelState({ sourceText: text, selected: raw, feedback: '' });
+    } else {
+      setSelState((prev) => ({
+        sourceText: text,
+        selected: '',
+        feedback: prev.sourceText === text ? prev.feedback : '',
+      }));
+    }
+  }
+
+  function handleMarkSelected(term) {
+    if (!onMarkVague) return;
+    const res = onMarkVague(term);
+    if (!res.ok) {
+      setSelState({ sourceText: text, selected: term, feedback: res.error });
+    } else {
+      setSelState({
+        sourceText: text,
+        selected: '',
+        feedback: `Added "${term}" to dictionary.`,
+      });
+      if (window.getSelection) {
+        window.getSelection()?.removeAllRanges();
+      }
+    }
+  }
 
   const hasValidRange =
     highlightedItem &&
@@ -48,11 +115,27 @@ export default function OriginalPane({ text, highlightedItem, scanKey = 0 }) {
       )}
       <div className="pane-header">
         <h2 id="original-pane-heading">Original request</h2>
-        <p className="pane-hint">Click any Confirmed or Unclear badge to highlight its quote.</p>
+        <p className="pane-hint">
+          Click any Confirmed or Unclear badge to highlight its quote. Select text to mark it as vague.
+        </p>
       </div>
-      <div className="original-text-box" tabIndex={0} aria-label="Original client request">
+      <div
+        ref={textBoxRef}
+        className="original-text-box"
+        tabIndex={0}
+        aria-label="Original client request"
+        onMouseUp={handleSelectionCheck}
+        onKeyUp={handleSelectionCheck}
+      >
         <p className="original-text">{content}</p>
       </div>
+      {onMarkVague && (
+        <MarkVagueButton
+          selectedText={selectedText}
+          feedback={markFeedback}
+          onMark={handleMarkSelected}
+        />
+      )}
     </section>
   );
 }

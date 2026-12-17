@@ -46,12 +46,12 @@ function applyDateResolution(items, referenceDate) {
 
 /**
  * Pure, deterministic, synchronous request analyzer.
- * Accepts `{ referenceDate }` (YYYY-MM-DD string or { year, month, day } object).
+ * Accepts `{ referenceDate, dictionary }`.
  */
 export function analyzeRequest(text, options = {}) {
   const safeText = typeof text === 'string' ? text : '';
   const trimmed = safeText.trim();
-  const { referenceDate = null } = options || {};
+  const { referenceDate = null, dictionary = null } = options || {};
 
   if (!trimmed || safeText.length > MAX_REQUEST_LENGTH) {
     return {
@@ -70,12 +70,12 @@ export function analyzeRequest(text, options = {}) {
   }
 
   const confirmed = extractConfirmedItems(safeText);
-  const unclear = extractUnclearItems(safeText);
+  const unclear = extractUnclearItems(safeText, dictionary);
   const resolvedRanged = applyDateResolution(
     dedupeAndResolveOverlaps([...confirmed, ...unclear]),
     referenceDate,
   );
-  const missing = detectMissingDecisions(safeText, resolvedRanged);
+  const missing = detectMissingDecisions(safeText, resolvedRanged, dictionary);
   const items = assignItemIds([...resolvedRanged, ...missing]);
 
   const counts = {

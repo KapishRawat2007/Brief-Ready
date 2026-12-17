@@ -25,6 +25,7 @@ export default function ReviewPane({
   meta,
   highlightedId,
   onToggleHighlight,
+  onMarkNotVague,
 }) {
   const { counts, alreadyDetailed, littleDetected } = meta;
   const spotlightRef = useSpotlight();
@@ -77,6 +78,7 @@ export default function ReviewPane({
                   index={index}
                   isHighlighted={highlightedId === item.id}
                   onToggleHighlight={onToggleHighlight}
+                  onMarkNotVague={onMarkNotVague}
                 />
               ))}
             </ul>
