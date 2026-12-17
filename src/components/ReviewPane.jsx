@@ -26,6 +26,7 @@ export default function ReviewPane({
   highlightedId,
   onToggleHighlight,
   onMarkNotVague,
+  onResolveConflict,
 }) {
   const { counts, alreadyDetailed, littleDetected } = meta;
   const spotlightRef = useSpotlight();
@@ -79,6 +80,7 @@ export default function ReviewPane({
                   isHighlighted={highlightedId === item.id}
                   onToggleHighlight={onToggleHighlight}
                   onMarkNotVague={onMarkNotVague}
+                  onResolveConflict={onResolveConflict}
                 />
               ))}
             </ul>

@@ -7,15 +7,23 @@ import EditableSection from './components/EditableSection.jsx';
 import ExportPanel from './components/ExportPanel.jsx';
 import HistoryPanel from './components/HistoryPanel.jsx';
 import { SparkleIcon } from './components/icons.jsx';
+import MergePreview from './components/MergePreview.jsx';
 import NoAssumptionsNotice from './components/NoAssumptionsNotice.jsx';
 import OriginalPane from './components/OriginalPane.jsx';
 import PrintView from './components/PrintView.jsx';
 import ReferenceDate from './components/ReferenceDate.jsx';
+import ReplyPanel from './components/ReplyPanel.jsx';
 import RequestInput from './components/RequestInput.jsx';
 import ReviewPane from './components/ReviewPane.jsx';
 import StorageNotice from './components/StorageNotice.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import { analyzeRequest } from './engine/analyze.js';
+import {
+  applyMerge,
+  previewMerge,
+  replayReplies,
+  resolveItemConflict,
+} from './engine/replyMerge.js';
 import { MAX_REQUEST_LENGTH, MESSAGES } from './engine/utils.js';
 import { triggerButtonRipple } from './hooks/ripple.js';
 import { useDictionary } from './hooks/useDictionary.js';
@@ -97,7 +105,14 @@ export default function App() {
     let restoredView = draft.view;
 
     if (draft.view === 'result' && draft.text.trim() && draft.text.length <= MAX_REQUEST_LENGTH) {
-      restoredAnalysis = analyzeRequest(draft.text, { referenceDate: refDate, dictionary });
+      const base = analyzeRequest(draft.text, { referenceDate: refDate, dictionary });
+      const matchingEntry = draft.activeEntryId
+        ? historyEntries.find((e) => e.id === draft.activeEntryId)
+        : null;
+      const replayed = matchingEntry?.replies?.length
+        ? replayReplies(base, matchingEntry.replies, dictionary).state
+        : { ...base, replies: [] };
+      restoredAnalysis = replayed;
       if (!draft.edits) {
         restoredEdits = {
           brief: restoredAnalysis.brief,
@@ -132,6 +147,11 @@ export default function App() {
   const [edits, setEdits] = useState(initialState.edits);
   const [replyDraft, setReplyDraft] = useState(initialState.replyDraft);
   const [replyReceivedOn, setReplyReceivedOn] = useState(initialState.replyReceivedOn);
+  const [replyError, setReplyError] = useState('');
+  const [activeMergePreview, setActiveMergePreview] = useState(null);
+  const [pendingMergeAccept, setPendingMergeAccept] = useState(null);
+  const [replayWarnings, setReplayWarnings] = useState([]);
+
   const [highlightedId, setHighlightedId] = useState(null);
   const [view, setView] = useState(initialState.view);
   const [scanKey, setScanKey] = useState(0);
@@ -200,21 +220,32 @@ export default function App() {
     return '';
   }
 
-  function applyAnalysis(targetText = text, targetDate = referenceDate, shouldSaveHistory = true) {
-    const result = analyzeRequest(targetText, {
+  function applyAnalysis(
+    targetText = text,
+    targetDate = referenceDate,
+    shouldSaveHistory = true,
+    repliesToReplay = [],
+  ) {
+    const base = analyzeRequest(targetText, {
       referenceDate: targetDate,
       dictionary,
     });
+    const { state: finalState, notApplied } =
+      repliesToReplay.length > 0
+        ? replayReplies(base, repliesToReplay, dictionary)
+        : { state: { ...base, replies: [] }, notApplied: [] };
+
     const nextEdits = {
-      brief: result.brief,
-      checklist: result.checklist,
-      questions: result.questions,
+      brief: finalState.brief,
+      checklist: finalState.checklist,
+      questions: finalState.questions,
       dirty: false,
     };
 
-    setAnalysis(result);
+    setAnalysis(finalState);
     setAnalysisStamp(dictionaryStamp);
     setEdits(nextEdits);
+    setReplayWarnings(notApplied);
     setHighlightedId(null);
     setPendingOverwrite(null);
     setOpenedDictNotice(false);
@@ -228,25 +259,29 @@ export default function App() {
         text: targetText,
         referenceDate: targetDate,
         edits: nextEdits,
-        replies: [],
-        counts: result.meta.counts,
+        replies: finalState.replies || [],
+        counts: finalState.meta.counts,
         dictionaryStamp,
       });
     }
   }
 
-  function runAnalysisWithTransition(targetText = text, targetDate = referenceDate) {
+  function runAnalysisWithTransition(
+    targetText = text,
+    targetDate = referenceDate,
+    repliesToReplay = [],
+  ) {
     if (view === 'input' && !prefersReducedMotion()) {
       setIsLeavingInput(true);
       if (transitionTimerRef.current) {
         clearTimeout(transitionTimerRef.current);
       }
       transitionTimerRef.current = setTimeout(() => {
-        applyAnalysis(targetText, targetDate, true);
+        applyAnalysis(targetText, targetDate, true, repliesToReplay);
       }, 170);
       return;
     }
-    applyAnalysis(targetText, targetDate, true);
+    applyAnalysis(targetText, targetDate, true, repliesToReplay);
   }
 
   function handleAnalyze() {
@@ -256,20 +291,22 @@ export default function App() {
       return;
     }
 
+    const existingReplies = analysis?.replies || [];
     if (edits.dirty) {
-      setPendingOverwrite({ nextDate: referenceDate });
+      setPendingOverwrite({ nextDate: referenceDate, replies: existingReplies });
       return;
     }
 
-    runAnalysisWithTransition(text, referenceDate);
+    runAnalysisWithTransition(text, referenceDate, existingReplies);
   }
 
   function handleReanalyzeFromDictionary() {
+    const existingReplies = analysis?.replies || [];
     if (edits.dirty) {
-      setPendingOverwrite({ nextDate: referenceDate });
+      setPendingOverwrite({ nextDate: referenceDate, replies: existingReplies });
       return;
     }
-    applyAnalysis(text, referenceDate, true);
+    applyAnalysis(text, referenceDate, true, existingReplies);
   }
 
   function handleReferenceDateChange(nextDate) {
@@ -281,12 +318,13 @@ export default function App() {
         setError(validationError);
         return;
       }
+      const existingReplies = analysis?.replies || [];
       if (edits.dirty) {
-        setPendingOverwrite({ nextDate });
+        setPendingOverwrite({ nextDate, replies: existingReplies });
         return;
       }
       setReferenceDate(nextDate);
-      applyAnalysis(text, nextDate, true);
+      applyAnalysis(text, nextDate, true, existingReplies);
       return;
     }
 
@@ -297,8 +335,9 @@ export default function App() {
   function handleConfirmOverwrite(event) {
     triggerButtonRipple(event);
     const nextDate = pendingOverwrite?.nextDate || referenceDate;
+    const repliesToReplay = pendingOverwrite?.replies || [];
     setReferenceDate(nextDate);
-    runAnalysisWithTransition(text, nextDate);
+    runAnalysisWithTransition(text, nextDate, repliesToReplay);
   }
 
   function handleCancelOverwrite(event) {
@@ -342,6 +381,10 @@ export default function App() {
     setEdits(EMPTY_EDITS);
     setReplyDraft('');
     setReplyReceivedOn(getTodayLocalISO());
+    setReplyError('');
+    setActiveMergePreview(null);
+    setPendingMergeAccept(null);
+    setReplayWarnings([]);
     setActiveEntryId(null);
     setHighlightedId(null);
     setPendingOverwrite(null);
@@ -391,12 +434,103 @@ export default function App() {
     setExportSections((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
+  function handlePreviewMerge() {
+    if (!analysis) return;
+    if (!replyDraft.trim()) {
+      setReplyError('Paste the client\'s reply to begin.');
+      return;
+    }
+    if (replyDraft.length > MAX_REQUEST_LENGTH) {
+      setReplyError('Reply is too long (max 10,000 characters). Paste one reply at a time.');
+      return;
+    }
+    setReplyError('');
+    const preview = previewMerge(
+      analysis,
+      { text: replyDraft, receivedOn: replyReceivedOn },
+      dictionary,
+    );
+    setActiveMergePreview(preview);
+  }
+
+  function commitMerge(preview, decisions, keepManualEdits = false) {
+    if (!analysis || !preview) return;
+    const mergedState = applyMerge(
+      analysis,
+      preview,
+      { ...decisions, mergedAt: new Date().toISOString() },
+      dictionary,
+    );
+
+    const nextEdits = keepManualEdits
+      ? edits
+      : {
+          brief: mergedState.brief,
+          checklist: mergedState.checklist,
+          questions: mergedState.questions,
+          dirty: false,
+        };
+
+    setAnalysis(mergedState);
+    setEdits(nextEdits);
+    setReplyDraft('');
+    setReplyError('');
+    setActiveMergePreview(null);
+    setPendingMergeAccept(null);
+
+    if (activeEntryId) {
+      syncActiveEntry(activeEntryId, {
+        edits: nextEdits,
+        replies: mergedState.replies,
+        counts: mergedState.meta.counts,
+      });
+    }
+  }
+
+  function handleAcceptMerge(decisions) {
+    if (!activeMergePreview) return;
+    if (edits.dirty) {
+      setPendingMergeAccept({ preview: activeMergePreview, decisions });
+      setActiveMergePreview(null);
+      return;
+    }
+    commitMerge(activeMergePreview, decisions, false);
+  }
+
+  function handleResolveConflict(itemId, choice) {
+    if (!analysis) return;
+    const nextState = resolveItemConflict(analysis, itemId, choice);
+    const nextEdits = edits.dirty
+      ? edits
+      : {
+          brief: nextState.brief,
+          checklist: nextState.checklist,
+          questions: nextState.questions,
+          dirty: false,
+        };
+    setAnalysis(nextState);
+    setEdits(nextEdits);
+    if (activeEntryId) {
+      syncActiveEntry(activeEntryId, {
+        edits: nextEdits,
+        replies: nextState.replies,
+        counts: nextState.meta.counts,
+      });
+    }
+  }
+
   function performOpenEntry(entry) {
     const refDate = entry.referenceDate || getTodayLocalISO();
-    const result = analyzeRequest(entry.text, {
+    const base = analyzeRequest(entry.text, {
       referenceDate: refDate,
       dictionary,
     });
+    const entryReplies = Array.isArray(entry.replies) ? entry.replies : [];
+    const { state: result, notApplied } =
+      entryReplies.length > 0
+        ? replayReplies(base, entryReplies, dictionary)
+        : { state: { ...base, replies: [] }, notApplied: [] };
+
     const restoredEdits = entry.edits
       ? {
           brief: entry.edits.brief ?? result.brief,
@@ -416,6 +550,9 @@ export default function App() {
     setAnalysis(result);
     setAnalysisStamp(dictionaryStamp);
     setEdits(restoredEdits);
+    setReplayWarnings(notApplied);
+    setReplyDraft('');
+    setReplyError('');
     setActiveEntryId(entry.id);
     setHighlightedId(null);
     setPendingOverwrite(null);
@@ -446,6 +583,10 @@ export default function App() {
     analysis && highlightedId
       ? analysis.items.find((item) => item.id === highlightedId) || null
       : null;
+
+  const openItemsForManualAssign = analysis
+    ? analysis.items.filter((i) => i.status === 'missing' || i.status === 'unclear')
+    : [];
 
   const firstDeliverableQuote = analysis
     ? analysis.items.find((item) => item.status === 'confirmed' && item.kind === 'deliverable')?.quote || ''
@@ -636,6 +777,21 @@ export default function App() {
               </div>
             )}
 
+            {replayWarnings.length > 0 && (
+              <div className="storage-notice storage-notice-corrupted" role="status">
+                <span className="storage-notice-text">
+                  {replayWarnings.length} previously merged reply decision(s) could not be re-applied after dictionary changes ({replayWarnings.map((w) => w.itemId).join(', ')}).
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => setReplayWarnings([])}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             <div className="result-toolbar">
               <ReferenceDate value={referenceDate} onChange={handleReferenceDateChange} />
             </div>
@@ -655,6 +811,26 @@ export default function App() {
                   onToggleHighlight={handleToggleHighlight}
                   onMarkNotVague={(term) => {
                     addNotVague(term);
+                  }}
+                  onResolveConflict={handleResolveConflict}
+                />
+
+                <ReplyPanel
+                  hasAnalysis={Boolean(analysis)}
+                  replyText={replyDraft}
+                  replyReceivedOn={replyReceivedOn}
+                  replyError={replyError}
+                  mergedReplies={analysis.replies || []}
+                  highlightedItem={highlightedItem}
+                  onReplyTextChange={(val) => {
+                    setReplyDraft(val);
+                    if (replyError) setReplyError('');
+                  }}
+                  onReplyDateChange={setReplyReceivedOn}
+                  onPreviewMerge={handlePreviewMerge}
+                  onClearReply={() => {
+                    setReplyDraft('');
+                    setReplyError('');
                   }}
                 />
 
@@ -720,6 +896,28 @@ export default function App() {
         onPreviewImport={previewImport}
         onApplyImport={applyImport}
         onResetDictionary={resetDictionary}
+      />
+
+      <MergePreview
+        isOpen={Boolean(activeMergePreview)}
+        preview={activeMergePreview}
+        openItems={openItemsForManualAssign}
+        onAccept={handleAcceptMerge}
+        onCancel={() => setActiveMergePreview(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingMergeAccept)}
+        title="Replace edited brief, checklist, and questions?"
+        message="You have edited the brief, checklist, or questions. Accepting this reply merge will regenerate them."
+        confirmLabel="Replace with merged draft"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          if (pendingMergeAccept) {
+            commitMerge(pendingMergeAccept.preview, pendingMergeAccept.decisions, false);
+          }
+        }}
+        onCancel={() => setPendingMergeAccept(null)}
       />
 
       <ConfirmDialog

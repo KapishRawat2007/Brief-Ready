@@ -34,12 +34,12 @@ const EXTRACTOR_RULES = [
     captureGroup: 1,
   },
 
-  // Explicit page or screen counts (e.g. "5 pages", "4 to 6 screens")
+  // Explicit page or screen counts (e.g. "5 pages", "five pages", "4 to 6 screens")
   {
     kind: 'pages',
     label: 'Pages / screens',
     priority: 1,
-    regex: /\b\d+\s*(?:-|to\s+\d+\s*)?(?:pages|page|screens|screen|views|view)\b/i,
+    regex: /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*(?:-|to\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*)?(?:pages|page|screens|screen|views|view)\b/i,
   },
   // Named pages (e.g. "Home, About and Contact pages" or "Home page")
   {

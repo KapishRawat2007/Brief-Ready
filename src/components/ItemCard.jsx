@@ -9,6 +9,7 @@ export default function ItemCard({
   isHighlighted = false,
   onToggleHighlight,
   onMarkNotVague,
+  onResolveConflict,
 }) {
   const hasRequestRange = item.start !== null && item.end !== null;
   const hasEvidence = Array.isArray(item.evidence) && item.evidence.length > 0;
@@ -73,6 +74,34 @@ export default function ItemCard({
       )}
 
       {item.resolved && <DateChip resolved={item.resolved} />}
+
+      {item.conflict && (
+        <div className="item-conflict-box" role="group" aria-label="Unresolved contradiction">
+          <p className="conflict-compare">
+            Contradiction: earlier &ldquo;{item.conflict.earlier.quote}&rdquo; vs reply &ldquo;
+            {item.conflict.proposed.quote}&rdquo;
+          </p>
+          {onResolveConflict && (
+            <div className="button-row">
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={() => onResolveConflict(item.id, 'keep_earlier')}
+              >
+                Keep earlier
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                onClick={() => onResolveConflict(item.id, 'use_reply')}
+              >
+                Use client reply
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {item.question && <p className="item-question">{item.question}</p>}
 
       {canMarkNotVague && (
