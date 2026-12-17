@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import AppShell from './components/AppShell.jsx';
 import BackgroundFX from './components/BackgroundFX.jsx';
 import EditableSection from './components/EditableSection.jsx';
+import ExportPanel from './components/ExportPanel.jsx';
 import { SparkleIcon } from './components/icons.jsx';
 import NoAssumptionsNotice from './components/NoAssumptionsNotice.jsx';
 import OriginalPane from './components/OriginalPane.jsx';
+import PrintView from './components/PrintView.jsx';
 import ReferenceDate from './components/ReferenceDate.jsx';
 import RequestInput from './components/RequestInput.jsx';
 import ReviewPane from './components/ReviewPane.jsx';
@@ -46,6 +48,13 @@ export default function App() {
   const [isLeavingInput, setIsLeavingInput] = useState(false);
   const [error, setError] = useState('');
   const [pendingOverwrite, setPendingOverwrite] = useState(null);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exportSections, setExportSections] = useState({
+    brief: true,
+    checklist: true,
+    questions: true,
+    original: false,
+  });
   const transitionTimerRef = useRef(null);
   const inputSpotlightRef = useSpotlight();
   const { theme, toggleTheme } = useTheme();
@@ -182,6 +191,7 @@ export default function App() {
     setEdits(EMPTY_EDITS);
     setHighlightedId(null);
     setPendingOverwrite(null);
+    setIsExportOpen(false);
     setIsLeavingInput(false);
     setScanKey(0);
     setError('');
@@ -211,10 +221,27 @@ export default function App() {
     setHighlightedId((prev) => (prev === id ? null : id));
   }
 
+  function handleToggleExportSection(key) {
+    setExportSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
   const highlightedItem =
     analysis && highlightedId
       ? analysis.items.find((item) => item.id === highlightedId) || null
       : null;
+
+  const firstDeliverableQuote = analysis
+    ? analysis.items.find((item) => item.status === 'confirmed' && item.kind === 'deliverable')?.quote || ''
+    : '';
+
+  const exportTitle = text.trim().replace(/\s+/g, ' ').slice(0, 50);
+
+  const exportContent = {
+    brief: edits.brief,
+    checklist: edits.checklist,
+    questions: edits.questions,
+    original: text,
+  };
 
   const headerContent = (
     <>
@@ -253,6 +280,26 @@ export default function App() {
               </button>
             </>
           )}
+          <span className="export-trigger-wrap">
+            <button
+              type="button"
+              className="btn btn-secondary fx-ripple"
+              disabled={!analysis}
+              title={!analysis ? 'Nothing to export yet. Analyse a request first.' : 'Open export options'}
+              aria-describedby={!analysis ? 'export-disabled-hint' : undefined}
+              onClick={(e) => {
+                triggerButtonRipple(e);
+                setIsExportOpen(true);
+              }}
+            >
+              Export
+            </button>
+            {!analysis && (
+              <span id="export-disabled-hint" className="visually-hidden">
+                Nothing to export yet. Analyse a request first.
+              </span>
+            )}
+          </span>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </div>
@@ -366,6 +413,19 @@ export default function App() {
           </div>
         )}
       </AppShell>
+
+      <ExportPanel
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        sections={exportSections}
+        onToggleSection={handleToggleExportSection}
+        content={exportContent}
+        deliverableQuote={firstDeliverableQuote}
+        title={exportTitle}
+        todayISO={getTodayLocalISO()}
+      />
+
+      <PrintView sections={exportSections} content={exportContent} />
     </>
   );
 }

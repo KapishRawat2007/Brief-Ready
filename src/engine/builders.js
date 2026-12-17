@@ -1,6 +1,27 @@
 import { formatFullDateUTC, parseReferenceDate } from './dateResolver.js';
 import { PLACEHOLDER, sortQuestions } from './utils.js';
 
+export const BRIEF_HEADINGS = [
+  'Project',
+  'Deliverables',
+  'Features',
+  'Constraints',
+  'Deadline',
+  'Budget',
+  'Responsibilities and content',
+  'Definition of done',
+  'Needs clarification',
+];
+
+export const BRIEF_FOOTER =
+  "Draft generated from the client's request. Items marked To be confirmed were not stated. Calculated dates were worked out by BriefReady and need confirmation.";
+
+export const QUESTION_GROUP_TITLES = [
+  'Scope and deadline',
+  'Content and delivery',
+  'Other details',
+];
+
 function listConfirmedQuotes(items, kinds) {
   const kindSet = new Set(kinds);
   const quotes = items
@@ -74,7 +95,7 @@ export function buildBrief(items, referenceDate = null) {
     `Definition of done: ${formatLineOrPlaceholder(items, ['done'])}`,
     `Needs clarification: ${unclearQuotes.length > 0 ? unclearQuotes.join(', ') : 'None flagged'}`,
     '',
-    "Draft generated from the client's request. Items marked To be confirmed were not stated. Calculated dates were worked out by BriefReady and need confirmation.",
+    BRIEF_FOOTER,
   ];
 
   return lines.join('\n');
@@ -113,9 +134,9 @@ export function buildChecklist(items) {
 }
 
 const QUESTION_GROUPS = [
-  { priority: 1, title: 'Scope and deadline' },
-  { priority: 2, title: 'Content and delivery' },
-  { priority: 3, title: 'Other details' },
+  { priority: 1, title: QUESTION_GROUP_TITLES[0] },
+  { priority: 2, title: QUESTION_GROUP_TITLES[1] },
+  { priority: 3, title: QUESTION_GROUP_TITLES[2] },
 ];
 
 /**

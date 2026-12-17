@@ -1514,3 +1514,239 @@ select {
     transform: none !important;
   }
 }
+
+/* Dialogs & Export panel */
+.modal-dialog {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  padding: 0;
+  background: var(--surface-solid);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  width: min(760px, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: hidden;
+}
+
+.modal-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+@media (max-width: 640px) {
+  .modal-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+}
+
+.dialog-surface {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem);
+}
+
+@media (max-width: 640px) {
+  .dialog-surface {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.dialog-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.dialog-body {
+  padding: 1rem 1.1rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.export-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.export-fieldset {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.65rem 0.85rem;
+  margin: 0;
+}
+
+.export-legend {
+  padding: 0 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.export-tabs,
+.export-checkboxes,
+.export-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.export-preview-box {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem;
+  max-height: min(22rem, 42dvh);
+  overflow: auto;
+}
+
+.export-preview-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.whatsapp-split-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.whatsapp-chunk {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.75rem;
+  background: var(--surface-solid);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.whatsapp-chunk-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.whatsapp-chunk-title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.export-print-hint {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.copy-control-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+}
+
+.copy-fallback-box {
+  width: 100%;
+  border: 1px solid var(--unclear-border);
+  background: var(--unclear-bg);
+  border-radius: 10px;
+  padding: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.copy-fallback-msg {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--unclear-text);
+}
+
+/* Print stylesheet (EX-9): hide UI, show PrintView black-on-white */
+.print-view {
+  display: none;
+}
+
+@media print {
+  .background-fx,
+  .app-shell,
+  dialog {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-view {
+    display: block !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+    padding: 0;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  .print-title {
+    margin: 0 0 1rem;
+    font-size: 1.4rem;
+    color: #000000;
+    break-after: avoid;
+  }
+
+  .print-section {
+    margin-bottom: 1.25rem;
+  }
+
+  .print-heading {
+    margin: 0 0 0.4rem;
+    font-size: 1.05rem;
+    color: #000000;
+    border-bottom: 1px solid #000000;
+    padding-bottom: 0.2rem;
+    break-after: avoid;
+  }
+
+  .print-body {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: inherit;
+    font-size: 0.95rem;
+    line-height: 1.45;
+    color: #000000;
+  }
+}
