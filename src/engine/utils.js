@@ -8,9 +8,39 @@ export const MESSAGES = {
   tooLong: 'Request is too long (max 10,000 characters). Paste one request at a time.',
   alreadyDetailed: 'This request is already detailed. Only minor gaps remain.',
   littleDetected: 'We found very little structure in this text. Check that it is a project request.',
+  nonEnglish: 'BriefReady works best with English requests. Text in other languages may show little structure.',
   notice: 'BriefReady never assumes. Anything the client did not state is marked To be confirmed.',
   pastDate: 'This date has already passed.',
 };
+
+/**
+ * Return true if the input has alphabetic letters and fewer than half are Latin script.
+ */
+export function isMostlyNonLatin(text) {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  const letters = text.match(/\p{L}/gu) || [];
+  if (letters.length === 0) return false;
+  const latin = text.match(/\p{Script=Latin}/gu) || [];
+  return latin.length / letters.length < 0.5;
+}
+
+/**
+ * Adjust [start, end) so neither endpoint falls between a UTF-16 surrogate pair.
+ */
+export function clampCodePointRange(text, start, end) {
+  if (typeof text !== 'string') return { start: 0, end: 0 };
+  let s = Math.max(0, Math.min(start, text.length));
+  let e = Math.max(s, Math.min(end, text.length));
+  if (s > 0 && s < text.length) {
+    const code = text.charCodeAt(s);
+    if (code >= 0xdc00 && code <= 0xdfff) s -= 1;
+  }
+  if (e > 0 && e < text.length) {
+    const code = text.charCodeAt(e);
+    if (code >= 0xdc00 && code <= 0xdfff) e += 1;
+  }
+  return { start: s, end: e };
+}
 
 /**
  * Run a regex against `text` and map each match to a candidate item.
@@ -96,14 +126,31 @@ export function dedupeAndResolveOverlaps(items) {
 }
 
 /**
- * Assign deterministic IDs and ensure `resolved` defaults to null.
+ * Assign deterministic IDs (`req:<kind>:<start>`, `miss:<decisionKey>`, `dict:<questionId>`)
+ * and ensure Round 3 fields default cleanly.
  */
 export function assignItemIds(items) {
-  return items.map((item, index) => ({
-    ...item,
-    resolved: item.resolved ?? null,
-    id: `${item.status}-${item.kind}-${index + 1}`,
-  }));
+  return items.map((item, index) => {
+    let id = item.id;
+    if (!id) {
+      if (item.status === 'missing') {
+        id = item.decisionKey ? `miss:${item.decisionKey}` : `miss:${item.kind}:${index + 1}`;
+      } else {
+        id = `req:${item.kind}:${item.start}`;
+      }
+    }
+    return {
+      ...item,
+      id,
+      resolved: item.resolved ?? null,
+      source: item.source ?? 'request',
+      evidence: Array.isArray(item.evidence) ? item.evidence : [],
+      previousStatus: item.previousStatus ?? null,
+      conflict: item.conflict ?? null,
+      supersededEvidence: Array.isArray(item.supersededEvidence) ? item.supersededEvidence : [],
+      triggerKeyword: item.triggerKeyword ?? null,
+    };
+  });
 }
 
 /**

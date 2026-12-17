@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useReveal } from '../hooks/useReveal.js';
 import { useSpotlight } from '../hooks/useSpotlight.js';
 import CopyButton from './CopyButton.jsx';
+import EmptyState from './EmptyState.jsx';
 
 export default function EditableSection({
   id,
@@ -9,6 +10,7 @@ export default function EditableSection({
   value,
   onChange,
   copyLabel = 'Copy',
+  emptyMessage = '',
   rows = 6,
 }) {
   const textareaRef = useRef(null);
@@ -41,6 +43,7 @@ export default function EditableSection({
         <h3 id={`${id}-heading`}>{title}</h3>
         <CopyButton text={value} label={copyLabel} />
       </div>
+      {(!value || !value.trim()) && emptyMessage && <EmptyState message={emptyMessage} />}
       <label htmlFor={id} className="visually-hidden">
         {title}
       </label>

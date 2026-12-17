@@ -2,9 +2,11 @@ import { SAMPLES } from '../data/samples.js';
 import { MAX_REQUEST_LENGTH, WARNING_REQUEST_LENGTH } from '../engine/utils.js';
 import { triggerButtonRipple } from '../hooks/ripple.js';
 import { useTilt } from '../hooks/useSpotlight.js';
+import EmptyState from './EmptyState.jsx';
+import { CrossIcon } from './icons.jsx';
 import ReferenceDate from './ReferenceDate.jsx';
 
-function SampleChip({ sample, onSelect }) {
+function SampleChip({ sample, disabled = false, onSelect }) {
   const tiltRef = useTilt(4);
 
   function handleClick(event) {
@@ -17,6 +19,7 @@ function SampleChip({ sample, onSelect }) {
       ref={tiltRef}
       type="button"
       className="btn btn-sample fx-tilt fx-ripple"
+      disabled={disabled}
       onClick={handleClick}
     >
       {sample.title}
@@ -27,6 +30,7 @@ function SampleChip({ sample, onSelect }) {
 export default function RequestInput({
   text,
   referenceDate,
+  busy = false,
   onChange,
   onReferenceDateChange,
   onAnalyze,
@@ -53,11 +57,23 @@ export default function RequestInput({
 
   return (
     <form className="request-form" onSubmit={handleSubmit} noValidate>
+      {!text.trim() && (
+        <EmptyState
+          variant="onboarding"
+          onTrySample={() => onSelectSample(SAMPLES[0].text)}
+        />
+      )}
+
       <div className="samples-bar" role="group" aria-label="Sample requests">
         <span className="samples-label">Try a sample:</span>
         <div className="samples-buttons">
           {SAMPLES.map((sample) => (
-            <SampleChip key={sample.id} sample={sample} onSelect={onSelectSample} />
+            <SampleChip
+              key={sample.id}
+              sample={sample}
+              disabled={busy}
+              onSelect={onSelectSample}
+            />
           ))}
         </div>
       </div>
@@ -84,7 +100,8 @@ export default function RequestInput({
 
       {error && (
         <p id="input-error-message" className="error-message" role="alert">
-          {error}
+          <CrossIcon size={15} className="notice-inline-icon" />
+          <span>{error}</span>
         </p>
       )}
 
@@ -93,6 +110,8 @@ export default function RequestInput({
           <button
             type="submit"
             className="btn btn-primary fx-grad-border fx-ripple"
+            disabled={busy}
+            aria-busy={busy}
             onClick={triggerButtonRipple}
           >
             Analyse
@@ -104,7 +123,7 @@ export default function RequestInput({
               triggerButtonRipple(e);
               onClear();
             }}
-            disabled={length === 0 && !error}
+            disabled={busy || (length === 0 && !error)}
           >
             Clear
           </button>

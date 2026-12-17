@@ -1,19 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import AppShell from './components/AppShell.jsx';
 import BackgroundFX from './components/BackgroundFX.jsx';
+import ConfirmDialog from './components/ConfirmDialog.jsx';
+import DictionaryPanel from './components/DictionaryPanel.jsx';
 import EditableSection from './components/EditableSection.jsx';
-import { SparkleIcon } from './components/icons.jsx';
+import ExportPanel from './components/ExportPanel.jsx';
+import HistoryPanel from './components/HistoryPanel.jsx';
+import { CrossIcon, QuestionIcon, SparkleIcon } from './components/icons.jsx';
+import MergePreview from './components/MergePreview.jsx';
 import NoAssumptionsNotice from './components/NoAssumptionsNotice.jsx';
 import OriginalPane from './components/OriginalPane.jsx';
+import PrintView from './components/PrintView.jsx';
 import ReferenceDate from './components/ReferenceDate.jsx';
+import ReplyPanel from './components/ReplyPanel.jsx';
 import RequestInput from './components/RequestInput.jsx';
 import ReviewPane from './components/ReviewPane.jsx';
+import StorageNotice from './components/StorageNotice.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import { analyzeRequest } from './engine/analyze.js';
+import {
+  applyMerge,
+  previewMerge,
+  replayReplies,
+  resolveItemConflict,
+} from './engine/replyMerge.js';
 import { MAX_REQUEST_LENGTH, MESSAGES } from './engine/utils.js';
 import { triggerButtonRipple } from './hooks/ripple.js';
+import { useBusy } from './hooks/useBusy.js';
+import { useDictionary } from './hooks/useDictionary.js';
+import { loadInitialDraft, useDraftPersistence } from './hooks/useDraft.js';
+import { useHistory } from './hooks/useHistory.js';
 import { useSpotlight } from './hooks/useSpotlight.js';
 import { useTheme } from './hooks/useTheme.js';
+import { storage } from './storage/storage.js';
 
 const EMPTY_EDITS = {
   brief: '',
@@ -36,19 +55,154 @@ function prefersReducedMotion() {
 }
 
 export default function App() {
-  const [text, setText] = useState('');
-  const [referenceDate, setReferenceDate] = useState(getTodayLocalISO);
-  const [analysis, setAnalysis] = useState(null);
-  const [edits, setEdits] = useState(EMPTY_EDITS);
+  const {
+    dictionary,
+    stamp: dictionaryStamp,
+    addVague,
+    addNotVague,
+    editTerm,
+    deleteTerm,
+    addQuestion,
+    editQuestion,
+    deleteQuestion,
+    exportPayload,
+    previewImport,
+    applyImport,
+    resetDictionary,
+  } = useDictionary();
+
+  const {
+    entries: historyEntries,
+    activeEntryId,
+    setActiveEntryId,
+    saveAnalysis,
+    syncActiveEntry,
+    rename: renameHistoryEntry,
+    duplicate: duplicateHistoryEntry,
+    remove: deleteHistoryEntry,
+    clearHistory,
+  } = useHistory();
+
+  const [initialState] = useState(() => {
+    const draft = loadInitialDraft();
+    const today = getTodayLocalISO();
+    if (!draft) {
+      return {
+        text: '',
+        referenceDate: today,
+        view: 'input',
+        analysis: null,
+        edits: EMPTY_EDITS,
+        replyDraft: '',
+        replyReceivedOn: today,
+        activeEntryId: null,
+        draftRestored: false,
+      };
+    }
+
+    const refDate = draft.referenceDate || today;
+    let restoredAnalysis = null;
+    let restoredEdits = draft.edits || EMPTY_EDITS;
+    let restoredView = draft.view;
+
+    if (draft.view === 'result' && draft.text.trim() && draft.text.length <= MAX_REQUEST_LENGTH) {
+      const base = analyzeRequest(draft.text, { referenceDate: refDate, dictionary });
+      const matchingEntry = draft.activeEntryId
+        ? historyEntries.find((e) => e.id === draft.activeEntryId)
+        : null;
+      const replayed = matchingEntry?.replies?.length
+        ? replayReplies(base, matchingEntry.replies, dictionary).state
+        : { ...base, replies: [] };
+      restoredAnalysis = replayed;
+      if (!draft.edits) {
+        restoredEdits = {
+          brief: restoredAnalysis.brief,
+          checklist: restoredAnalysis.checklist,
+          questions: restoredAnalysis.questions,
+          dirty: false,
+        };
+      }
+    } else {
+      restoredView = 'input';
+    }
+
+    return {
+      text: draft.text,
+      referenceDate: refDate,
+      view: restoredView,
+      analysis: restoredAnalysis,
+      edits: restoredEdits,
+      replyDraft: draft.replyDraft || '',
+      replyReceivedOn: draft.replyReceivedOn || today,
+      activeEntryId: draft.activeEntryId || null,
+      draftRestored: true,
+    };
+  });
+
+  const [text, setText] = useState(initialState.text);
+  const [referenceDate, setReferenceDate] = useState(initialState.referenceDate);
+  const [analysis, setAnalysis] = useState(initialState.analysis);
+  const [analysisStamp, setAnalysisStamp] = useState(() =>
+    initialState.analysis ? dictionaryStamp : '',
+  );
+  const [edits, setEdits] = useState(initialState.edits);
+  const [replyDraft, setReplyDraft] = useState(initialState.replyDraft);
+  const [replyReceivedOn, setReplyReceivedOn] = useState(initialState.replyReceivedOn);
+  const [replyError, setReplyError] = useState('');
+  const [activeMergePreview, setActiveMergePreview] = useState(null);
+  const [pendingMergeAccept, setPendingMergeAccept] = useState(null);
+  const [replayWarnings, setReplayWarnings] = useState([]);
+
   const [highlightedId, setHighlightedId] = useState(null);
-  const [view, setView] = useState('input');
+  const [view, setView] = useState(initialState.view);
   const [scanKey, setScanKey] = useState(0);
   const [isLeavingInput, setIsLeavingInput] = useState(false);
   const [error, setError] = useState('');
   const [pendingOverwrite, setPendingOverwrite] = useState(null);
+  const [pendingOpenEntry, setPendingOpenEntry] = useState(null);
+  const [openedDictNotice, setOpenedDictNotice] = useState(false);
+
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isDictionaryOpen, setIsDictionaryOpen] = useState(false);
+  const [exportSections, setExportSections] = useState({
+    brief: true,
+    checklist: true,
+    questions: true,
+    original: false,
+  });
+
+  const [storageStatus, setStorageStatus] = useState(() => storage.getStatus());
+  const [dismissedStatus, setDismissedStatus] = useState('');
+  const [draftRestoredNotice, setDraftRestoredNotice] = useState(initialState.draftRestored);
+
   const transitionTimerRef = useRef(null);
   const inputSpotlightRef = useSpotlight();
   const { theme, toggleTheme } = useTheme();
+  const { busy, runBusy } = useBusy();
+
+  useEffect(() => {
+    if (initialState.activeEntryId) {
+      setActiveEntryId(initialState.activeEntryId);
+    }
+  }, [initialState.activeEntryId, setActiveEntryId]);
+
+  useEffect(() => {
+    return storage.subscribe((nextStatus) => {
+      setStorageStatus(nextStatus);
+      setDismissedStatus('');
+    });
+  }, []);
+
+  const { clearDraft } = useDraftPersistence({
+    text,
+    referenceDate,
+    view,
+    edits,
+    replyDraft,
+    replyReceivedOn,
+    activeEntryId,
+  });
 
   useEffect(() => {
     return () => {
@@ -68,50 +222,98 @@ export default function App() {
     return '';
   }
 
-  function applyAnalysis(targetText = text, targetDate = referenceDate) {
-    const result = analyzeRequest(targetText, { referenceDate: targetDate });
-    setAnalysis(result);
-    setEdits({
-      brief: result.brief,
-      checklist: result.checklist,
-      questions: result.questions,
-      dirty: false,
+  function applyAnalysis(
+    targetText = text,
+    targetDate = referenceDate,
+    shouldSaveHistory = true,
+    repliesToReplay = [],
+  ) {
+    const base = analyzeRequest(targetText, {
+      referenceDate: targetDate,
+      dictionary,
     });
+    const { state: finalState, notApplied } =
+      repliesToReplay.length > 0
+        ? replayReplies(base, repliesToReplay, dictionary)
+        : { state: { ...base, replies: [] }, notApplied: [] };
+
+    const nextEdits = {
+      brief: finalState.brief,
+      checklist: finalState.checklist,
+      questions: finalState.questions,
+      dirty: false,
+    };
+
+    setAnalysis(finalState);
+    setAnalysisStamp(dictionaryStamp);
+    setEdits(nextEdits);
+    setReplayWarnings(notApplied);
     setHighlightedId(null);
     setPendingOverwrite(null);
+    setOpenedDictNotice(false);
     setError('');
     setIsLeavingInput(false);
     setScanKey((prev) => prev + 1);
     setView('result');
+
+    if (shouldSaveHistory) {
+      saveAnalysis({
+        text: targetText,
+        referenceDate: targetDate,
+        edits: nextEdits,
+        replies: finalState.replies || [],
+        counts: finalState.meta.counts,
+        dictionaryStamp,
+      });
+    }
   }
 
-  function runAnalysisWithTransition(targetText = text, targetDate = referenceDate) {
+  function runAnalysisWithTransition(
+    targetText = text,
+    targetDate = referenceDate,
+    repliesToReplay = [],
+  ) {
     if (view === 'input' && !prefersReducedMotion()) {
       setIsLeavingInput(true);
       if (transitionTimerRef.current) {
         clearTimeout(transitionTimerRef.current);
       }
       transitionTimerRef.current = setTimeout(() => {
-        applyAnalysis(targetText, targetDate);
+        applyAnalysis(targetText, targetDate, true, repliesToReplay);
       }, 170);
       return;
     }
-    applyAnalysis(targetText, targetDate);
+    applyAnalysis(targetText, targetDate, true, repliesToReplay);
   }
 
   function handleAnalyze() {
-    const validationError = validateText(text);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
+    runBusy(() => {
+      if (isLeavingInput) return;
+      const validationError = validateText(text);
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
 
-    if (edits.dirty) {
-      setPendingOverwrite({ nextDate: referenceDate });
-      return;
-    }
+      const existingReplies = analysis?.replies || [];
+      if (edits.dirty) {
+        setPendingOverwrite({ nextDate: referenceDate, replies: existingReplies });
+        return;
+      }
 
-    runAnalysisWithTransition(text, referenceDate);
+      runAnalysisWithTransition(text, referenceDate, existingReplies);
+    });
+  }
+
+  function handleReanalyzeFromDictionary() {
+    runBusy(() => {
+      const existingReplies = analysis?.replies || [];
+      if (edits.dirty) {
+        setPendingOverwrite({ nextDate: referenceDate, replies: existingReplies });
+        return;
+      }
+      applyAnalysis(text, referenceDate, true, existingReplies);
+    });
   }
 
   function handleReferenceDateChange(nextDate) {
@@ -123,12 +325,13 @@ export default function App() {
         setError(validationError);
         return;
       }
+      const existingReplies = analysis?.replies || [];
       if (edits.dirty) {
-        setPendingOverwrite({ nextDate });
+        setPendingOverwrite({ nextDate, replies: existingReplies });
         return;
       }
       setReferenceDate(nextDate);
-      applyAnalysis(text, nextDate);
+      applyAnalysis(text, nextDate, true, existingReplies);
       return;
     }
 
@@ -139,8 +342,9 @@ export default function App() {
   function handleConfirmOverwrite(event) {
     triggerButtonRipple(event);
     const nextDate = pendingOverwrite?.nextDate || referenceDate;
+    const repliesToReplay = pendingOverwrite?.replies || [];
     setReferenceDate(nextDate);
-    runAnalysisWithTransition(text, nextDate);
+    runAnalysisWithTransition(text, nextDate, repliesToReplay);
   }
 
   function handleCancelOverwrite(event) {
@@ -169,23 +373,37 @@ export default function App() {
     setText('');
     setError('');
     setPendingOverwrite(null);
+    clearDraft();
   }
 
   function handleReset(event) {
     triggerButtonRipple(event);
-    if (transitionTimerRef.current) {
-      clearTimeout(transitionTimerRef.current);
-    }
-    setText('');
-    setReferenceDate(getTodayLocalISO());
-    setAnalysis(null);
-    setEdits(EMPTY_EDITS);
-    setHighlightedId(null);
-    setPendingOverwrite(null);
-    setIsLeavingInput(false);
-    setScanKey(0);
-    setError('');
-    setView('input');
+    runBusy(() => {
+      if (transitionTimerRef.current) {
+        clearTimeout(transitionTimerRef.current);
+      }
+      setText('');
+      setReferenceDate(getTodayLocalISO());
+      setAnalysis(null);
+      setAnalysisStamp('');
+      setEdits(EMPTY_EDITS);
+      setReplyDraft('');
+      setReplyReceivedOn(getTodayLocalISO());
+      setReplyError('');
+      setActiveMergePreview(null);
+      setPendingMergeAccept(null);
+      setReplayWarnings([]);
+      setActiveEntryId(null);
+      setHighlightedId(null);
+      setPendingOverwrite(null);
+      setOpenedDictNotice(false);
+      setIsExportOpen(false);
+      setIsLeavingInput(false);
+      setScanKey(0);
+      setError('');
+      setView('input');
+      clearDraft();
+    });
   }
 
   function handleEditRequest(event) {
@@ -195,26 +413,209 @@ export default function App() {
     setError('');
   }
 
+  function updateEditsAndSync(updater) {
+    setEdits((prev) => {
+      const next = updater(prev);
+      if (activeEntryId) {
+        syncActiveEntry(activeEntryId, { edits: next });
+      }
+      return next;
+    });
+  }
+
   function handleBriefChange(value) {
-    setEdits((prev) => ({ ...prev, brief: value, dirty: true }));
+    updateEditsAndSync((prev) => ({ ...prev, brief: value, dirty: true }));
   }
 
   function handleChecklistChange(value) {
-    setEdits((prev) => ({ ...prev, checklist: value, dirty: true }));
+    updateEditsAndSync((prev) => ({ ...prev, checklist: value, dirty: true }));
   }
 
   function handleQuestionsChange(value) {
-    setEdits((prev) => ({ ...prev, questions: value, dirty: true }));
+    updateEditsAndSync((prev) => ({ ...prev, questions: value, dirty: true }));
   }
 
   function handleToggleHighlight(id) {
     setHighlightedId((prev) => (prev === id ? null : id));
   }
 
+  function handleToggleExportSection(key) {
+    setExportSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  function handlePreviewMerge() {
+    runBusy(() => {
+      if (!analysis) return;
+      if (!replyDraft.trim()) {
+        setReplyError('Paste the client\'s reply to begin.');
+        return;
+      }
+      if (replyDraft.length > MAX_REQUEST_LENGTH) {
+        setReplyError('Reply is too long (max 10,000 characters). Paste one reply at a time.');
+        return;
+      }
+      setReplyError('');
+      const preview = previewMerge(
+        analysis,
+        { text: replyDraft, receivedOn: replyReceivedOn },
+        dictionary,
+      );
+      setActiveMergePreview(preview);
+    });
+  }
+
+  function commitMerge(preview, decisions, keepManualEdits = false) {
+    if (!analysis || !preview) return;
+    const mergedState = applyMerge(
+      analysis,
+      preview,
+      { ...decisions, mergedAt: new Date().toISOString() },
+      dictionary,
+    );
+
+    const nextEdits = keepManualEdits
+      ? edits
+      : {
+          brief: mergedState.brief,
+          checklist: mergedState.checklist,
+          questions: mergedState.questions,
+          dirty: false,
+        };
+
+    setAnalysis(mergedState);
+    setEdits(nextEdits);
+    setReplyDraft('');
+    setReplyError('');
+    setActiveMergePreview(null);
+    setPendingMergeAccept(null);
+
+    if (activeEntryId) {
+      syncActiveEntry(activeEntryId, {
+        edits: nextEdits,
+        replies: mergedState.replies,
+        counts: mergedState.meta.counts,
+      });
+    }
+  }
+
+  function handleAcceptMerge(decisions) {
+    runBusy(() => {
+      if (!activeMergePreview) return;
+      if (edits.dirty) {
+        setPendingMergeAccept({ preview: activeMergePreview, decisions });
+        setActiveMergePreview(null);
+        return;
+      }
+      commitMerge(activeMergePreview, decisions, false);
+    });
+  }
+
+  function handleResolveConflict(itemId, choice) {
+    if (!analysis) return;
+    const nextState = resolveItemConflict(analysis, itemId, choice);
+    const nextEdits = edits.dirty
+      ? edits
+      : {
+          brief: nextState.brief,
+          checklist: nextState.checklist,
+          questions: nextState.questions,
+          dirty: false,
+        };
+    setAnalysis(nextState);
+    setEdits(nextEdits);
+    if (activeEntryId) {
+      syncActiveEntry(activeEntryId, {
+        edits: nextEdits,
+        replies: nextState.replies,
+        counts: nextState.meta.counts,
+      });
+    }
+  }
+
+  function performOpenEntry(entry) {
+    const refDate = entry.referenceDate || getTodayLocalISO();
+    const base = analyzeRequest(entry.text, {
+      referenceDate: refDate,
+      dictionary,
+    });
+    const entryReplies = Array.isArray(entry.replies) ? entry.replies : [];
+    const { state: result, notApplied } =
+      entryReplies.length > 0
+        ? replayReplies(base, entryReplies, dictionary)
+        : { state: { ...base, replies: [] }, notApplied: [] };
+
+    const restoredEdits = entry.edits
+      ? {
+          brief: entry.edits.brief ?? result.brief,
+          checklist: entry.edits.checklist ?? result.checklist,
+          questions: entry.edits.questions ?? result.questions,
+          dirty: Boolean(entry.edits.dirty),
+        }
+      : {
+          brief: result.brief,
+          checklist: result.checklist,
+          questions: result.questions,
+          dirty: false,
+        };
+
+    setText(entry.text);
+    setReferenceDate(refDate);
+    setAnalysis(result);
+    setAnalysisStamp(dictionaryStamp);
+    setEdits(restoredEdits);
+    setReplayWarnings(notApplied);
+    setReplyDraft('');
+    setReplyError('');
+    setActiveEntryId(entry.id);
+    setHighlightedId(null);
+    setPendingOverwrite(null);
+    setPendingOpenEntry(null);
+    setError('');
+    setScanKey((prev) => prev + 1);
+    setOpenedDictNotice(
+      Boolean(entry.dictionaryStamp && entry.dictionaryStamp !== dictionaryStamp),
+    );
+    setIsHistoryOpen(false);
+    setView('result');
+  }
+
+  function handleOpenEntryRequest(entry) {
+    const hasUnanalysedTypedText =
+      view === 'input' && text.trim().length > 0 && (!analysis || !activeEntryId);
+    const hasUnsentReplyDraft = replyDraft.trim().length > 0;
+
+    if (hasUnanalysedTypedText || hasUnsentReplyDraft) {
+      setPendingOpenEntry(entry);
+      return;
+    }
+
+    performOpenEntry(entry);
+  }
+
   const highlightedItem =
     analysis && highlightedId
       ? analysis.items.find((item) => item.id === highlightedId) || null
       : null;
+
+  const openItemsForManualAssign = analysis
+    ? analysis.items.filter((i) => i.status === 'missing' || i.status === 'unclear')
+    : [];
+
+  const firstDeliverableQuote = analysis
+    ? analysis.items.find((item) => item.status === 'confirmed' && item.kind === 'deliverable')?.quote || ''
+    : '';
+
+  const exportTitle = text.trim().replace(/\s+/g, ' ').slice(0, 50);
+
+  const exportContent = {
+    brief: edits.brief,
+    checklist: edits.checklist,
+    questions: edits.questions,
+    original: text,
+  };
+
+  const visibleStorageStatus = storageStatus !== dismissedStatus ? storageStatus : 'ok';
+  const dictionaryChanged = Boolean(analysis && analysisStamp && analysisStamp !== dictionaryStamp);
 
   const headerContent = (
     <>
@@ -235,6 +636,26 @@ export default function App() {
           <div className="hero-accent-line" aria-hidden="true" />
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary fx-ripple"
+            onClick={(e) => {
+              triggerButtonRipple(e);
+              setIsHistoryOpen(true);
+            }}
+          >
+            History ({historyEntries.length})
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary fx-ripple"
+            onClick={(e) => {
+              triggerButtonRipple(e);
+              setIsDictionaryOpen(true);
+            }}
+          >
+            Dictionary
+          </button>
           {view === 'result' && (
             <>
               <button
@@ -247,22 +668,50 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn-secondary fx-ripple"
+                disabled={busy}
+                aria-busy={busy}
                 onClick={handleReset}
               >
                 Reset
               </button>
             </>
           )}
+          <span className="export-trigger-wrap">
+            <button
+              type="button"
+              className="btn btn-secondary fx-ripple"
+              disabled={!analysis}
+              title={!analysis ? 'Nothing to export yet. Analyse a request first.' : 'Open export options'}
+              aria-describedby={!analysis ? 'export-disabled-hint' : undefined}
+              onClick={(e) => {
+                triggerButtonRipple(e);
+                setIsExportOpen(true);
+              }}
+            >
+              Export
+            </button>
+            {!analysis && (
+              <span id="export-disabled-hint" className="visually-hidden">
+                Nothing to export yet. Analyse a request first.
+              </span>
+            )}
+          </span>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </div>
       <NoAssumptionsNotice />
+      <StorageNotice
+        status={visibleStorageStatus}
+        draftRestored={draftRestoredNotice}
+        onDismissStatus={() => setDismissedStatus(storageStatus)}
+        onDismissDraft={() => setDraftRestoredNotice(false)}
+      />
     </>
   );
 
   const footerContent = (
     <p className="footer-text">
-      BriefReady runs in your browser. Nothing is saved or sent anywhere.
+      BriefReady runs in your browser. History, drafts, and dictionary stay on this device only.
     </p>
   );
 
@@ -303,6 +752,7 @@ export default function App() {
             <RequestInput
               text={text}
               referenceDate={referenceDate}
+              busy={busy}
               onChange={handleTextChange}
               onReferenceDateChange={handleReferenceDateChange}
               onAnalyze={handleAnalyze}
@@ -315,6 +765,56 @@ export default function App() {
 
         {view === 'result' && analysis && (
           <div className="result-view-enter">
+            {dictionaryChanged && (
+              <div className="dict-changed-banner" role="status">
+                <span className="banner-msg-with-icon">
+                  <QuestionIcon size={15} className="notice-inline-icon" />
+                  <span>Dictionary changed. Re-analyse to apply it to this request.</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-small fx-ripple"
+                  disabled={busy}
+                  aria-busy={busy}
+                  onClick={handleReanalyzeFromDictionary}
+                >
+                  Re-analyse
+                </button>
+              </div>
+            )}
+
+            {openedDictNotice && (
+              <div className="storage-notice storage-notice-info" role="status">
+                <QuestionIcon size={16} className="notice-icon" />
+                <span className="storage-notice-text">
+                  Your dictionary changed since this entry was saved; labels reflect your current dictionary.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => setOpenedDictNotice(false)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {replayWarnings.length > 0 && (
+              <div className="storage-notice storage-notice-corrupted" role="status">
+                <CrossIcon size={16} className="notice-icon" />
+                <span className="storage-notice-text">
+                  {replayWarnings.length} previously merged reply decision(s) could not be re-applied after dictionary changes ({replayWarnings.map((w) => w.itemId).join(', ')}).
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => setReplayWarnings([])}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             <div className="result-toolbar">
               <ReferenceDate value={referenceDate} onChange={handleReferenceDateChange} />
             </div>
@@ -323,6 +823,7 @@ export default function App() {
                 text={text}
                 highlightedItem={highlightedItem}
                 scanKey={scanKey}
+                onMarkVague={addVague}
               />
 
               <div className="right-column">
@@ -331,6 +832,30 @@ export default function App() {
                   meta={analysis.meta}
                   highlightedId={highlightedId}
                   onToggleHighlight={handleToggleHighlight}
+                  onMarkNotVague={(term) => {
+                    addNotVague(term);
+                  }}
+                  onResolveConflict={handleResolveConflict}
+                />
+
+                <ReplyPanel
+                  hasAnalysis={Boolean(analysis)}
+                  replyText={replyDraft}
+                  replyReceivedOn={replyReceivedOn}
+                  replyError={replyError}
+                  mergedReplies={analysis.replies || []}
+                  highlightedItem={highlightedItem}
+                  busy={busy}
+                  onReplyTextChange={(val) => {
+                    setReplyDraft(val);
+                    if (replyError) setReplyError('');
+                  }}
+                  onReplyDateChange={setReplyReceivedOn}
+                  onPreviewMerge={handlePreviewMerge}
+                  onClearReply={() => {
+                    setReplyDraft('');
+                    setReplyError('');
+                  }}
                 />
 
                 <div className="draft-sections">
@@ -340,6 +865,7 @@ export default function App() {
                     value={edits.brief}
                     onChange={handleBriefChange}
                     copyLabel="Copy brief"
+                    emptyMessage="No draft brief generated yet."
                     rows={8}
                   />
 
@@ -349,6 +875,7 @@ export default function App() {
                     value={edits.checklist}
                     onChange={handleChecklistChange}
                     copyLabel="Copy checklist"
+                    emptyMessage="No deliverables checklist generated yet."
                     rows={4}
                   />
 
@@ -358,6 +885,7 @@ export default function App() {
                     value={edits.questions}
                     onChange={handleQuestionsChange}
                     copyLabel="Copy questions"
+                    emptyMessage="No open questions to send yet."
                     rows={6}
                   />
                 </div>
@@ -366,6 +894,96 @@ export default function App() {
           </div>
         )}
       </AppShell>
+
+      <HistoryPanel
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        entries={historyEntries}
+        activeEntryId={activeEntryId}
+        busy={busy}
+        onOpenEntry={(entry) => runBusy(() => handleOpenEntryRequest(entry))}
+        onRenameEntry={(id, title) => runBusy(() => renameHistoryEntry(id, title))}
+        onDuplicateEntry={(id) => runBusy(() => duplicateHistoryEntry(id))}
+        onDeleteEntry={(id) => runBusy(() => deleteHistoryEntry(id))}
+        onClearAll={() => runBusy(() => clearHistory())}
+      />
+
+      <DictionaryPanel
+        isOpen={isDictionaryOpen}
+        onClose={() => setIsDictionaryOpen(false)}
+        dictionary={dictionary}
+        todayISO={getTodayLocalISO()}
+        busy={busy}
+        onAddVague={addVague}
+        onAddNotVague={addNotVague}
+        onEditTerm={editTerm}
+        onDeleteTerm={deleteTerm}
+        onAddQuestion={addQuestion}
+        onEditQuestion={editQuestion}
+        onDeleteQuestion={deleteQuestion}
+        onExportPayload={exportPayload}
+        onPreviewImport={previewImport}
+        onApplyImport={(pending, mode) => {
+          let result;
+          runBusy(() => {
+            result = applyImport(pending, mode);
+          });
+          return result;
+        }}
+        onResetDictionary={() => runBusy(() => resetDictionary())}
+      />
+
+      <MergePreview
+        isOpen={Boolean(activeMergePreview)}
+        preview={activeMergePreview}
+        openItems={openItemsForManualAssign}
+        busy={busy}
+        onAccept={handleAcceptMerge}
+        onCancel={() => setActiveMergePreview(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingMergeAccept)}
+        title="Replace edited brief, checklist, and questions?"
+        message="You have edited the brief, checklist, or questions. Accepting this reply merge will regenerate them."
+        confirmLabel="Replace with merged draft"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          if (pendingMergeAccept) {
+            commitMerge(pendingMergeAccept.preview, pendingMergeAccept.decisions, false);
+          }
+        }}
+        onCancel={() => setPendingMergeAccept(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingOpenEntry)}
+        title="Open saved request?"
+        message="You have unanalysed text or an unsent reply draft. Opening this entry will replace your current working draft."
+        confirmLabel="Open entry"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          if (pendingOpenEntry) {
+            performOpenEntry(pendingOpenEntry);
+          }
+        }}
+        onCancel={() => setPendingOpenEntry(null)}
+      />
+
+      <ExportPanel
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        sections={exportSections}
+        onToggleSection={handleToggleExportSection}
+        content={exportContent}
+        deliverableQuote={firstDeliverableQuote}
+        title={exportTitle}
+        todayISO={getTodayLocalISO()}
+        busy={busy}
+        onBusyRun={runBusy}
+      />
+
+      <PrintView sections={exportSections} content={exportContent} />
     </>
   );
 }

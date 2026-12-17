@@ -1,3 +1,5 @@
+import { buildUnicodeWordRegex } from './dictionary.js';
+
 const WEB_OR_APP_RE = /\b(?:website|web site|site|landing page|web app|web application|mobile app|android app|ios app|app|application|online store|storefront)\b/i;
 const WEBSITE_OR_WEB_APP_RE = /\b(?:website|web site|site|landing page|web app|web application|online store|storefront)\b/i;
 const SOFTWARE_RE = /\b(?:website|web site|site|landing page|web app|web application|mobile app|android app|ios app|app|application|online store|storefront|software|dashboard|portal)\b/i;
@@ -33,6 +35,7 @@ function hasAnyKind(items, kind) {
 // and the request does not already settle it (or cover it via an Unclear item).
 export const EXPECTED_DECISIONS = [
   {
+    decisionKey: 'deliverable',
     kind: 'deliverable',
     label: 'What exactly is to be delivered',
     priority: 1,
@@ -40,6 +43,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (_text, items) => !hasAnyKind(items, 'deliverable'),
   },
   {
+    decisionKey: 'pages',
     kind: 'pages',
     label: 'Number of pages / screens',
     priority: 1,
@@ -53,6 +57,7 @@ export const EXPECTED_DECISIONS = [
     },
   },
   {
+    decisionKey: 'features',
     kind: 'feature',
     label: 'Features / functionality',
     priority: 1,
@@ -60,6 +65,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text, items) => SOFTWARE_RE.test(text) && !hasAnyKind(items, 'feature'),
   },
   {
+    decisionKey: 'deadline',
     kind: 'deadline',
     label: 'Deadline',
     priority: 1,
@@ -67,6 +73,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (_text, items) => !hasAnyKind(items, 'deadline'),
   },
   {
+    decisionKey: 'platform',
     kind: 'platform',
     label: 'Platform / technology preference',
     priority: 2,
@@ -74,6 +81,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text, items) => SOFTWARE_RE.test(text) && !hasAnyKind(items, 'platform'),
   },
   {
+    decisionKey: 'contentProvider',
     kind: 'content',
     label: 'Content provider (text, images, logo)',
     priority: 2,
@@ -84,6 +92,7 @@ export const EXPECTED_DECISIONS = [
       !hasAnyKind(items, 'content'),
   },
   {
+    decisionKey: 'contentVolume',
     kind: 'content',
     label: 'Content volume (word count, number of posts or items)',
     priority: 2,
@@ -91,6 +100,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text) => WRITING_OR_CONTENT_RE.test(text) && !CONTENT_VOLUME_RE.test(text),
   },
   {
+    decisionKey: 'deliveryFormat',
     kind: 'format',
     label: 'Delivery format and source files',
     priority: 2,
@@ -99,6 +109,7 @@ export const EXPECTED_DECISIONS = [
       DESIGN_VIDEO_WRITING_RE.test(text) && !hasAnyKind(items, 'format'),
   },
   {
+    decisionKey: 'videoLength',
     kind: 'other',
     label: 'Video length and number of videos',
     priority: 2,
@@ -106,6 +117,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text) => VIDEO_RE.test(text) && !VIDEO_LENGTH_OR_COUNT_RE.test(text),
   },
   {
+    decisionKey: 'done',
     kind: 'done',
     label: 'Definition of done',
     priority: 2,
@@ -113,6 +125,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (_text, items) => !hasAnyKind(items, 'done'),
   },
   {
+    decisionKey: 'budget',
     kind: 'budget',
     label: 'Budget',
     priority: 2,
@@ -120,6 +133,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (_text, items) => !hasAnyKind(items, 'budget'),
   },
   {
+    decisionKey: 'branding',
     kind: 'design',
     label: 'Branding assets / design references',
     priority: 3,
@@ -129,6 +143,7 @@ export const EXPECTED_DECISIONS = [
       !hasAnyKind(items, 'design'),
   },
   {
+    decisionKey: 'devices',
     kind: 'constraint',
     label: 'Devices and browsers (mobile, responsive)',
     priority: 3,
@@ -136,6 +151,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text) => WEB_OR_APP_RE.test(text) && !DEVICES_MENTIONED_RE.test(text),
   },
   {
+    decisionKey: 'paymentGateway',
     kind: 'feature',
     label: 'Payment gateway / third-party services',
     priority: 3,
@@ -144,6 +160,7 @@ export const EXPECTED_DECISIONS = [
       PAYMENT_BOOKING_ECOM_RE.test(text) && !PAYMENT_SERVICE_MENTIONED_RE.test(text),
   },
   {
+    decisionKey: 'audience',
     kind: 'other',
     label: 'Target audience',
     priority: 3,
@@ -153,6 +170,7 @@ export const EXPECTED_DECISIONS = [
       !items.some((item) => item.status === 'confirmed' && item.label === 'Target audience'),
   },
   {
+    decisionKey: 'language',
     kind: 'other',
     label: 'Language(s)',
     priority: 3,
@@ -162,6 +180,7 @@ export const EXPECTED_DECISIONS = [
       !LANGUAGE_MENTIONED_RE.test(text),
   },
   {
+    decisionKey: 'hosting',
     kind: 'other',
     label: 'Hosting / domain / deployment',
     priority: 3,
@@ -169,6 +188,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text) => WEBSITE_OR_WEB_APP_RE.test(text) && !HOSTING_MENTIONED_RE.test(text),
   },
   {
+    decisionKey: 'revisions',
     kind: 'other',
     label: 'Number of revision rounds',
     priority: 3,
@@ -176,6 +196,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text) => !REVISIONS_MENTIONED_RE.test(text),
   },
   {
+    decisionKey: 'approver',
     kind: 'other',
     label: 'Who approves the work (point of contact)',
     priority: 3,
@@ -183,6 +204,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text) => !APPROVER_MENTIONED_RE.test(text),
   },
   {
+    decisionKey: 'paymentTerms',
     kind: 'budget',
     label: 'Payment terms / milestones',
     priority: 3,
@@ -190,6 +212,7 @@ export const EXPECTED_DECISIONS = [
     shouldAsk: (text) => !PAYMENT_TERMS_MENTIONED_RE.test(text),
   },
   {
+    decisionKey: 'support',
     kind: 'other',
     label: 'Support or maintenance after delivery',
     priority: 3,
@@ -199,15 +222,17 @@ export const EXPECTED_DECISIONS = [
 ];
 
 /**
- * Evaluate expected decisions against current Confirmed and Unclear items,
+ * Evaluate expected decisions and custom dictionary questions against current items,
  * returning Missing items (always null quote, offsets, and resolved).
  */
-export function detectMissingDecisions(text, existingItems) {
+export function detectMissingDecisions(text, existingItems, dictionary = null) {
   const missing = [];
 
   for (const rule of EXPECTED_DECISIONS) {
     if (rule.shouldAsk(text, existingItems)) {
       missing.push({
+        id: `miss:${rule.decisionKey}`,
+        decisionKey: rule.decisionKey,
         kind: rule.kind,
         status: 'missing',
         label: rule.label,
@@ -217,6 +242,38 @@ export function detectMissingDecisions(text, existingItems) {
         priority: rule.priority,
         question: rule.question,
         resolved: null,
+        source: 'request',
+      });
+    }
+  }
+
+  for (const cq of dictionary?.customQuestions || []) {
+    const keywords = Array.isArray(cq.triggerKeywords) ? cq.triggerKeywords : [];
+    let matchedKeyword = null;
+    for (const kw of keywords) {
+      const regex = buildUnicodeWordRegex(kw);
+      const match = regex.exec(text);
+      if (match) {
+        matchedKeyword = match[0];
+        break;
+      }
+    }
+
+    if (matchedKeyword) {
+      missing.push({
+        id: `dict:${cq.id}`,
+        decisionKey: `dict:${cq.id}`,
+        kind: 'other',
+        status: 'missing',
+        label: cq.question,
+        quote: null,
+        start: null,
+        end: null,
+        priority: cq.priority === 1 || cq.priority === 2 || cq.priority === 3 ? cq.priority : 2,
+        question: cq.question,
+        resolved: null,
+        source: 'dictionary',
+        triggerKeyword: matchedKeyword,
       });
     }
   }
