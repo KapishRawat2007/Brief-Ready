@@ -1,5 +1,6 @@
 import { MAX_REQUEST_LENGTH, WARNING_REQUEST_LENGTH } from '../engine/utils.js';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import { CrossIcon } from './icons.jsx';
 
 function renderHighlightedReply(replyText, evidence) {
   if (!evidence || typeof evidence.start !== 'number' || typeof evidence.end !== 'number') {
@@ -72,7 +73,8 @@ export default function ReplyPanel({
 
           {replyError && (
             <p id="reply-error-message" className="error-message" role="alert">
-              {replyError}
+              <CrossIcon size={15} className="notice-inline-icon" />
+              <span>{replyError}</span>
             </p>
           )}
 

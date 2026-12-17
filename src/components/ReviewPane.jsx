@@ -1,7 +1,8 @@
 import { MESSAGES } from '../engine/utils.js';
 import { useSpotlight, useTilt } from '../hooks/useSpotlight.js';
 import AnimatedCounter from './AnimatedCounter.jsx';
-import { SparkleIcon } from './icons.jsx';
+import EmptyState from './EmptyState.jsx';
+import { QuestionIcon, SparkleIcon } from './icons.jsx';
 import ItemCard from './ItemCard.jsx';
 import StatusRing from './StatusRing.jsx';
 
@@ -28,7 +29,7 @@ export default function ReviewPane({
   onMarkNotVague,
   onResolveConflict,
 }) {
-  const { counts, alreadyDetailed, littleDetected } = meta;
+  const { counts, alreadyDetailed, littleDetected, nonEnglishNotice } = meta;
   const spotlightRef = useSpotlight();
 
   return (
@@ -56,10 +57,22 @@ export default function ReviewPane({
         </p>
       )}
 
+      {nonEnglishNotice && (
+        <p className="status-banner status-banner-little" role="status">
+          <QuestionIcon className="notice-inline-icon" size={16} />
+          <span>{MESSAGES.nonEnglish}</span>
+        </p>
+      )}
+
       {littleDetected && (
         <p className="status-banner status-banner-little" role="status">
-          {MESSAGES.littleDetected}
+          <QuestionIcon className="notice-inline-icon" size={16} />
+          <span>{MESSAGES.littleDetected}</span>
         </p>
+      )}
+
+      {items.length === 0 && (
+        <EmptyState message="No review items yet. Analyse a request to inspect details." />
       )}
 
       {GROUPS.map((group) => {

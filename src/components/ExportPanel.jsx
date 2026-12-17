@@ -27,6 +27,8 @@ export default function ExportPanel({
   deliverableQuote,
   title,
   todayISO,
+  busy = false,
+  onBusyRun,
 }) {
   const dialogRef = useRef(null);
   const fallbackRef = useRef(null);
@@ -237,8 +239,13 @@ export default function ExportPanel({
               <button
                 type="button"
                 className="btn btn-primary fx-ripple"
-                disabled={!hasAnySection}
-                onClick={(e) => handleCopy(exportResult.text, 'main', e)}
+                disabled={busy || !hasAnySection}
+                aria-busy={busy}
+                onClick={(e) => {
+                  const run = () => handleCopy(exportResult.text, 'main', e);
+                  if (onBusyRun) onBusyRun(run);
+                  else run();
+                }}
               >
                 {copiedKey === 'main' ? <AnimatedCheckIcon /> : <CopyIcon />}
                 <span>{copiedKey === 'main' ? 'Copied' : 'Copy'}</span>
@@ -247,24 +254,39 @@ export default function ExportPanel({
             <button
               type="button"
               className="btn btn-secondary fx-ripple"
-              disabled={!hasAnySection}
-              onClick={(e) => handleDownload('md', e)}
+              disabled={busy || !hasAnySection}
+              aria-busy={busy}
+              onClick={(e) => {
+                const run = () => handleDownload('md', e);
+                if (onBusyRun) onBusyRun(run);
+                else run();
+              }}
             >
               Download .md
             </button>
             <button
               type="button"
               className="btn btn-secondary fx-ripple"
-              disabled={!hasAnySection}
-              onClick={(e) => handleDownload('txt', e)}
+              disabled={busy || !hasAnySection}
+              aria-busy={busy}
+              onClick={(e) => {
+                const run = () => handleDownload('txt', e);
+                if (onBusyRun) onBusyRun(run);
+                else run();
+              }}
             >
               Download .txt
             </button>
             <button
               type="button"
               className="btn btn-secondary fx-ripple"
-              disabled={!hasAnySection}
-              onClick={handlePrint}
+              disabled={busy || !hasAnySection}
+              aria-busy={busy}
+              onClick={(e) => {
+                const run = () => handlePrint(e);
+                if (onBusyRun) onBusyRun(run);
+                else run();
+              }}
             >
               Print or save as PDF
             </button>

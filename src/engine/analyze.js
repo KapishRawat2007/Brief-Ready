@@ -7,6 +7,7 @@ import {
   MAX_REQUEST_LENGTH,
   assignItemIds,
   dedupeAndResolveOverlaps,
+  isMostlyNonLatin,
   sortQuestions,
 } from './utils.js';
 
@@ -64,6 +65,7 @@ export function analyzeRequest(text, options = {}) {
         questionCount: 0,
         alreadyDetailed: false,
         littleDetected: false,
+        nonEnglishNotice: false,
         referenceDate,
       },
     };
@@ -98,6 +100,7 @@ export function analyzeRequest(text, options = {}) {
       questionCount: sortQuestions(items).length,
       alreadyDetailed: counts.confirmed > 0 && !hasHighOrMedMissing,
       littleDetected: counts.confirmed === 0 && counts.unclear === 0,
+      nonEnglishNotice: isMostlyNonLatin(safeText),
       referenceDate,
     },
   };

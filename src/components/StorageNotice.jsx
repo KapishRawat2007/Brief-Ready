@@ -32,6 +32,7 @@ export default function StorageNotice({ status, draftRestored, onDismissStatus, 
 
       {draftRestored && (
         <div className="storage-notice storage-notice-info" role="status" aria-live="polite">
+          <QuestionIcon className="notice-icon" />
           <span className="storage-notice-text">Your draft was restored.</span>
           <button
             type="button"

@@ -2188,3 +2188,137 @@ html[data-theme='dark'] .btn-danger {
   font-weight: 700;
   color: var(--confirmed-text);
 }
+
+/* ---------- Step 4: Reliability, empty states & error boundary ---------- */
+.notice-inline-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.empty-state-with-icon,
+.banner-msg-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.error-message,
+.status-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.error-message svg,
+.status-banner svg {
+  margin-top: 0.15rem;
+}
+
+.first-load-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+
+.onboarding-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  flex: 1 1 460px;
+  min-width: 0;
+}
+
+.onboarding-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.onboarding-step strong {
+  display: block;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.onboarding-step span:last-child {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.onboarding-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 999px;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .onboarding-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+.error-boundary-shell {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.error-boundary-card {
+  max-width: 460px;
+  width: 100%;
+  padding: 1.5rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.error-boundary-message {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  color: var(--missing-text);
+}
+
+@media (max-width: 420px) {
+  .header-actions {
+    gap: 0.4rem;
+  }
+
+  .dialog-header,
+  .dialog-body {
+    padding: 0.75rem;
+  }
+
+  .btn {
+    max-width: 100%;
+  }
+}

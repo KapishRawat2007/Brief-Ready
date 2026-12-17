@@ -313,4 +313,50 @@ describe('BriefReady engine - PRD v1.1 suite', () => {
     expect(zeroRes.total).toBe(0);
     expect(zeroRes.segments).toEqual([]);
   });
+
+  it('14. handles RL-2 input edge cases (empty, whitespace, one-word, symbols, 10k/10001, non-Latin, emoji) safely', () => {
+    const emptyRes = analyzeRequest('', { referenceDate: REF_DATE });
+    expect(emptyRes.items).toEqual([]);
+    expect(emptyRes.meta.nonEnglishNotice).toBe(false);
+
+    const wsRes = analyzeRequest('   \n\t   ', { referenceDate: REF_DATE });
+    expect(wsRes.items).toEqual([]);
+
+    const oneWord = analyzeRequest('Hello', { referenceDate: REF_DATE });
+    expect(oneWord.meta.littleDetected).toBe(true);
+    expect(oneWord.meta.nonEnglishNotice).toBe(false);
+
+    const singleDeliverableWord = analyzeRequest('Website', { referenceDate: REF_DATE });
+    expect(singleDeliverableWord.items.some((i) => i.status === 'confirmed')).toBe(true);
+
+    const symbolsOnly = analyzeRequest('!@#$%^&*()_+-=[]{};:,.<>/?~`|\\', { referenceDate: REF_DATE });
+    expect(symbolsOnly.meta.littleDetected).toBe(true);
+    expect(symbolsOnly.meta.nonEnglishNotice).toBe(false);
+
+    const exact10k = `${'Need a landing page by 2026-12-20. '.repeat(275)}`.padEnd(10000, 'x').slice(0, 10000);
+    expect(exact10k).toHaveLength(10000);
+    const res10k = analyzeRequest(exact10k, { referenceDate: REF_DATE });
+    expect(res10k.items.length).toBeGreaterThan(0);
+
+    const over10k = 'z'.repeat(10001);
+    const resOver = analyzeRequest(over10k, { referenceDate: REF_DATE });
+    expect(resOver.items).toEqual([]);
+
+    const nonLatinInputs = [
+      'मुझे एक आधुनिक वेबसाइट चाहिए ₹10,000 में 🚀🔥',
+      '我们需要一个现代网站，预算 $500 ✨',
+      'نريد موقع ويب حديث بميزانية $800 في أسرع وقت 🎉',
+    ];
+    for (const input of nonLatinInputs) {
+      const res = analyzeRequest(input, { referenceDate: REF_DATE });
+      expect(res.meta.nonEnglishNotice).toBe(true);
+      for (const item of res.items) {
+        if (item.start !== null && item.end !== null) {
+          expect(item.quote).toBe(input.slice(item.start, item.end));
+          // Must never split UTF-16 surrogate pairs (e.g. emoji)
+          expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(item.quote)).toBe(false);
+        }
+      }
+    }
+  });
 });

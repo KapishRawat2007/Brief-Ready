@@ -235,7 +235,8 @@ export default function DictionaryPanel({
               </form>
               {vagueError && (
                 <p className="error-message" role="alert">
-                  {vagueError}
+                  <CrossIcon size={15} className="notice-inline-icon" />
+                  <span>{vagueError}</span>
                 </p>
               )}
               <DictionaryList
@@ -276,7 +277,8 @@ export default function DictionaryPanel({
               </form>
               {notVagueError && (
                 <p className="error-message" role="alert">
-                  {notVagueError}
+                  <CrossIcon size={15} className="notice-inline-icon" />
+                  <span>{notVagueError}</span>
                 </p>
               )}
               <DictionaryList
@@ -348,7 +350,8 @@ export default function DictionaryPanel({
                 </div>
                 {cqError && (
                   <p className="error-message" role="alert">
-                    {cqError}
+                    <CrossIcon size={15} className="notice-inline-icon" />
+                    <span>{cqError}</span>
                   </p>
                 )}
                 <div>
@@ -398,7 +401,8 @@ export default function DictionaryPanel({
                           </select>
                           {editingCqError && (
                             <p className="error-message" role="alert">
-                              {editingCqError}
+                              <CrossIcon size={15} className="notice-inline-icon" />
+                              <span>{editingCqError}</span>
                             </p>
                           )}
                           <div className="button-row">
@@ -492,7 +496,8 @@ export default function DictionaryPanel({
 
               {importError && (
                 <p className="error-message" role="alert">
-                  {importError}
+                  <CrossIcon size={15} className="notice-inline-icon" />
+                  <span>{importError}</span>
                 </p>
               )}
 

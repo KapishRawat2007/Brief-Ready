@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { clampCodePointRange } from '../engine/utils.js';
 import { useSpotlight } from '../hooks/useSpotlight.js';
+import EmptyState from './EmptyState.jsx';
 import MarkVagueButton from './MarkVagueButton.jsx';
 
 export default function OriginalPane({
@@ -87,10 +89,13 @@ export default function OriginalPane({
     highlightedItem.start < highlightedItem.end;
 
   let content;
-  if (hasValidRange) {
-    const before = text.slice(0, highlightedItem.start);
-    const match = text.slice(highlightedItem.start, highlightedItem.end);
-    const after = text.slice(highlightedItem.end);
+  if (!text || !text.trim()) {
+    content = null;
+  } else if (hasValidRange) {
+    const safeRange = clampCodePointRange(text, highlightedItem.start, highlightedItem.end);
+    const before = text.slice(0, safeRange.start);
+    const match = text.slice(safeRange.start, safeRange.end);
+    const after = text.slice(safeRange.end);
     content = (
       <>
         {before}
@@ -119,16 +124,20 @@ export default function OriginalPane({
           Click any Confirmed or Unclear badge to highlight its quote. Select text to mark it as vague.
         </p>
       </div>
-      <div
-        ref={textBoxRef}
-        className="original-text-box"
-        tabIndex={0}
-        aria-label="Original client request"
-        onMouseUp={handleSelectionCheck}
-        onKeyUp={handleSelectionCheck}
-      >
-        <p className="original-text">{content}</p>
-      </div>
+      {content === null ? (
+        <EmptyState message="No original request text to show yet." />
+      ) : (
+        <div
+          ref={textBoxRef}
+          className="original-text-box"
+          tabIndex={0}
+          aria-label="Original client request"
+          onMouseUp={handleSelectionCheck}
+          onKeyUp={handleSelectionCheck}
+        >
+          <p className="original-text">{content}</p>
+        </div>
+      )}
       {onMarkVague && (
         <MarkVagueButton
           selectedText={selectedText}
