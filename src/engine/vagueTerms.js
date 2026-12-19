@@ -1,3 +1,4 @@
+import { buildUnicodeWordRegex } from './dictionary.js';
 import { runPattern } from './utils.js';
 
 // Easy-to-extend dictionary of vague terms.
@@ -216,21 +217,54 @@ export const VAGUE_TERM_ENTRIES = [
 ];
 
 /**
- * Scan the original text for vague terms and return Unclear items.
+ * Scan the original text for built-in and dictionary vague terms,
+ * suppressing any term present in `dictionary.notVagueTerms`.
  * Preserves exact casing and character offsets.
  */
-export function extractUnclearItems(text) {
+export function extractUnclearItems(text, dictionary = null) {
   const items = [];
+  const notVagueSet = new Set(
+    (dictionary?.notVagueTerms || []).map((entry) => entry.term.trim().toLowerCase()),
+  );
 
   for (const entry of VAGUE_TERM_ENTRIES) {
-    const matches = runPattern(text, entry.regex, (quote) => ({
-      kind: entry.kind,
-      status: 'unclear',
-      label: 'Vague wording',
-      priority: entry.priority,
-      question: entry.ask(quote),
-      resolved: null,
-    }));
+    const matches = runPattern(text, entry.regex, (quote) => {
+      if (notVagueSet.has(quote.trim().toLowerCase())) {
+        return null;
+      }
+      return {
+        kind: entry.kind,
+        status: 'unclear',
+        label: 'Vague wording',
+        priority: entry.priority,
+        question: entry.ask(quote),
+        resolved: null,
+        source: 'request',
+      };
+    });
+
+    items.push(...matches);
+  }
+
+  for (const entry of dictionary?.extraVagueTerms || []) {
+    const term = entry.term.trim();
+    if (!term || notVagueSet.has(term.toLowerCase())) continue;
+
+    const regex = buildUnicodeWordRegex(term);
+    const matches = runPattern(text, regex, (quote) => {
+      if (notVagueSet.has(quote.trim().toLowerCase())) {
+        return null;
+      }
+      return {
+        kind: 'other',
+        status: 'unclear',
+        label: 'Vague wording',
+        priority: 2,
+        question: `You said "${quote}". Can you clarify what you mean specifically?`,
+        resolved: null,
+        source: 'dictionary',
+      };
+    });
 
     items.push(...matches);
   }

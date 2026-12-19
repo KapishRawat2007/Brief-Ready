@@ -34,12 +34,12 @@ const EXTRACTOR_RULES = [
     captureGroup: 1,
   },
 
-  // Explicit page or screen counts (e.g. "5 pages", "4 to 6 screens")
+  // Explicit page or screen counts (e.g. "5 pages", "five pages", "4 to 6 screens")
   {
     kind: 'pages',
     label: 'Pages / screens',
     priority: 1,
-    regex: /\b\d+\s*(?:-|to\s+\d+\s*)?(?:pages|page|screens|screen|views|view)\b/i,
+    regex: /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*(?:-|to\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*)?(?:pages|page|screens|screen|views|view)\b/i,
   },
   // Named pages (e.g. "Home, About and Contact pages" or "Home page")
   {
@@ -55,6 +55,14 @@ const EXTRACTOR_RULES = [
     label: 'Feature',
     priority: 1,
     regex: /\b(?:contact form|signup form|sign-up form|registration form|booking form|lead form|multi-step form|user login|login|authentication|sign up|signup|payment gateway|payment integration|payments|checkout|shopping cart|cart|admin panel|admin dashboard|dashboard|search bar|search functionality|search|gallery|photo gallery|portfolio gallery|newsletter signup|live chat|chatbot|google maps|analytics|notifications|file upload|booking system|appointment booking|dark mode|blog)\b/i,
+  },
+  // Named payment and booking/e-commerce gateways (more specific vague "like <Brand>" rules win overlap checks)
+  {
+    kind: 'feature',
+    decisionKey: 'paymentGateway',
+    label: 'Payment / third-party integration',
+    priority: 2,
+    regex: /\b(?:Razorpay|Stripe|PayPal|PayU|Paytm|Cashfree|UPI|Calendly|Cal\.com|WooCommerce|Braintree|Authorize\.Net|Instamojo|PhonePe|Google Pay|GPay|Apple Pay|Mollie|Klarna|Adyen|Acuity)\b/i,
   },
 
   // Explicit constraints: "must ..." / "should ..." (excluding purely vague phrases)

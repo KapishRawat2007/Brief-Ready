@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useReveal } from '../hooks/useReveal.js';
 import { useSpotlight } from '../hooks/useSpotlight.js';
 import CopyButton from './CopyButton.jsx';
+import EmptyState from './EmptyState.jsx';
 
 export default function EditableSection({
   id,
@@ -9,6 +10,8 @@ export default function EditableSection({
   value,
   onChange,
   copyLabel = 'Copy',
+  emptyMessage = '',
+  animateReveal = true,
   rows = 6,
 }) {
   const textareaRef = useRef(null);
@@ -31,16 +34,21 @@ export default function EditableSection({
     }
   }, [value]);
 
+  const revealClasses = animateReveal
+    ? `fx-reveal ${isRevealed ? 'is-revealed' : ''}`
+    : '';
+
   return (
     <section
       ref={setSectionRefs}
-      className={`editable-section fx-spotlight fx-reveal ${isRevealed ? 'is-revealed' : ''}`}
+      className={`editable-section fx-spotlight ${revealClasses}`}
       aria-labelledby={`${id}-heading`}
     >
       <div className="editable-header">
         <h3 id={`${id}-heading`}>{title}</h3>
         <CopyButton text={value} label={copyLabel} />
       </div>
+      {(!value || !value.trim()) && emptyMessage && <EmptyState message={emptyMessage} />}
       <label htmlFor={id} className="visually-hidden">
         {title}
       </label>

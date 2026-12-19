@@ -1,16 +1,45 @@
 import { formatFullDateUTC, parseReferenceDate } from './dateResolver.js';
 import { PLACEHOLDER, sortQuestions } from './utils.js';
 
-function listConfirmedQuotes(items, kinds) {
+export const BRIEF_HEADINGS = [
+  'Project',
+  'Deliverables',
+  'Features',
+  'Constraints',
+  'Deadline',
+  'Budget',
+  'Responsibilities and content',
+  'Definition of done',
+  'Needs clarification',
+];
+
+export const BRIEF_FOOTER =
+  "Draft generated from the client's request. Items marked To be confirmed were not stated. Calculated dates were worked out by BriefReady and need confirmation.";
+
+export const QUESTION_GROUP_TITLES = [
+  'Scope and deadline',
+  'Content and delivery',
+  'Other details',
+];
+
+function listConfirmedEntries(items, kinds) {
   const kindSet = new Set(kinds);
-  const quotes = items
-    .filter((item) => item.status === 'confirmed' && kindSet.has(item.kind) && item.quote)
-    .map((item) => item.quote);
-  return Array.from(new Set(quotes));
+  const seen = new Set();
+  const entries = [];
+  for (const item of items) {
+    if (item.status !== 'confirmed' || !kindSet.has(item.kind) || !item.quote) continue;
+    const isFromReply = Array.isArray(item.evidence) && item.evidence.length > 0;
+    const display = isFromReply ? `${item.quote} (Client reply)` : item.quote;
+    const key = display.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(display);
+  }
+  return entries;
 }
 
 function formatLineOrPlaceholder(items, kinds) {
-  const quotes = listConfirmedQuotes(items, kinds);
+  const quotes = listConfirmedEntries(items, kinds);
   return quotes.length > 0 ? quotes.join(', ') : PLACEHOLDER;
 }
 
@@ -27,8 +56,10 @@ function formatDeadlineLines(items, referenceDate) {
   const lines = [];
 
   for (const item of deadlines) {
+    const isFromReply = Array.isArray(item.evidence) && item.evidence.length > 0;
+    const sourceSuffix = isFromReply ? ' (Client reply)' : '';
     if (item.resolved && !item.resolved.invalid) {
-      lines.push(`Deadline: "${item.quote}" (client's words)`);
+      lines.push(`Deadline: "${item.quote}" (client's words)${sourceSuffix}`);
       const basisClause = refDisplay
         ? `from request received on ${refDisplay}`
         : item.resolved.basis;
@@ -37,7 +68,7 @@ function formatDeadlineLines(items, referenceDate) {
         : '';
       lines.push(`  Calculated: ${item.resolved.display} (${basisClause}).${confirmSuffix}`);
     } else {
-      lines.push(`Deadline: ${item.quote}`);
+      lines.push(`Deadline: ${item.quote}${sourceSuffix}`);
     }
   }
 
@@ -50,8 +81,8 @@ function formatDeadlineLines(items, referenceDate) {
  * Every unresolved field reads "To be confirmed".
  */
 export function buildBrief(items, referenceDate = null) {
-  const deliverables = listConfirmedQuotes(items, ['deliverable']);
-  const pages = listConfirmedQuotes(items, ['pages']);
+  const deliverables = listConfirmedEntries(items, ['deliverable']);
+  const pages = listConfirmedEntries(items, ['pages']);
   const projectParts = [...deliverables, ...pages];
   const projectLine = projectParts.length > 0 ? projectParts.join(' — ') : PLACEHOLDER;
 
@@ -60,6 +91,24 @@ export function buildBrief(items, referenceDate = null) {
       items
         .filter((item) => item.status === 'unclear' && item.quote)
         .map((item) => `"${item.quote}"`),
+    ),
+  );
+
+  const otherReplyEntries = Array.from(
+    new Set(
+      items
+        .filter(
+          (item) =>
+            item.status === 'confirmed' &&
+            item.kind === 'other' &&
+            item.quote &&
+            (item.decisionKey === 'support' ||
+              (Array.isArray(item.evidence) && item.evidence.length > 0)),
+        )
+        .map((item) => {
+          const isFromReply = Array.isArray(item.evidence) && item.evidence.length > 0;
+          return isFromReply ? `${item.quote} (Client reply)` : item.quote;
+        }),
     ),
   );
 
@@ -72,9 +121,12 @@ export function buildBrief(items, referenceDate = null) {
     `Budget: ${formatLineOrPlaceholder(items, ['budget'])}`,
     `Responsibilities and content: ${formatLineOrPlaceholder(items, ['responsibility', 'content'])}`,
     `Definition of done: ${formatLineOrPlaceholder(items, ['done'])}`,
+    ...(otherReplyEntries.length > 0
+      ? [`Support and other details: ${otherReplyEntries.join(', ')}`]
+      : []),
     `Needs clarification: ${unclearQuotes.length > 0 ? unclearQuotes.join(', ') : 'None flagged'}`,
     '',
-    "Draft generated from the client's request. Items marked To be confirmed were not stated. Calculated dates were worked out by BriefReady and need confirmation.",
+    BRIEF_FOOTER,
   ];
 
   return lines.join('\n');
@@ -91,17 +143,19 @@ export function buildChecklist(items) {
 
   for (const item of items) {
     if (item.status !== 'confirmed' || !item.quote) continue;
+    const isFromReply = Array.isArray(item.evidence) && item.evidence.length > 0;
+    const sourceSuffix = isFromReply ? ' (Client reply)' : '';
 
     if (checklistKinds.has(item.kind)) {
       const key = `${item.kind}:${item.quote.toLowerCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      lines.push(`- [ ] ${item.label}: ${item.quote}`);
+      lines.push(`- [ ] ${item.label}: ${item.quote}${sourceSuffix}`);
     } else if (item.kind === 'deadline' && item.resolved && !item.resolved.invalid) {
       const key = `deadline:${item.quote.toLowerCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      lines.push(`- [ ] Deliver by "${item.quote}" (Calculated: ${item.resolved.display})`);
+      lines.push(`- [ ] Deliver by "${item.quote}" (Calculated: ${item.resolved.display})${sourceSuffix}`);
     }
   }
 
@@ -113,9 +167,9 @@ export function buildChecklist(items) {
 }
 
 const QUESTION_GROUPS = [
-  { priority: 1, title: 'Scope and deadline' },
-  { priority: 2, title: 'Content and delivery' },
-  { priority: 3, title: 'Other details' },
+  { priority: 1, title: QUESTION_GROUP_TITLES[0] },
+  { priority: 2, title: QUESTION_GROUP_TITLES[1] },
+  { priority: 3, title: QUESTION_GROUP_TITLES[2] },
 ];
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 function prefersReducedMotion() {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -7,10 +7,13 @@ function prefersReducedMotion() {
 
 export default function AnimatedCounter({ value, duration = 600 }) {
   const [animatedValue, setAnimatedValue] = useState(0);
+  const prevValueRef = useRef(0);
   const skipAnimation =
     prefersReducedMotion() || typeof requestAnimationFrame !== 'function';
 
   useEffect(() => {
+    const startFrom = prevValueRef.current;
+    prevValueRef.current = value;
     if (skipAnimation) {
       return undefined;
     }
@@ -22,7 +25,7 @@ export default function AnimatedCounter({ value, duration = 600 }) {
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setAnimatedValue(Math.round(eased * value));
+      setAnimatedValue(Math.round(startFrom + (value - startFrom) * eased));
 
       if (progress < 1) {
         frameId = requestAnimationFrame(step);
