@@ -10,8 +10,8 @@ BriefReady turns messy client messages from WhatsApp, email, or freelance platfo
 
 ## Live demo and repository
 
-- **Live demo:** [ADD LIVE LINK]
-- **GitHub repository:** [ADD GITHUB LINK]
+- **Live demo:** https://brief-ready-chi-rosy.vercel.app
+- **GitHub repository:** https://github.com/KapishRawat2007/Brief-Ready
 - **Authentication:** No login or sign-up required; everything runs locally in your browser.
 
 ---
@@ -144,8 +144,8 @@ flowchart LR
 - **Node.js** (`package.json` does not set `engines`; intended Node 20 LTS or newer; verified on **Node `v26.13.0`** with `npm`).
 
 ```bash
-git clone [ADD GITHUB LINK]
-cd "Brief Ready"
+git clone https://github.com/KapishRawat2007/Brief-Ready.git
+cd Brief-Ready
 npm install
 ```
 
@@ -328,10 +328,3 @@ All automated checks were run after the final Round 3 changes on **Node `v26.13.
 
 - **Kapish Rawat** (Team Leader) — Frontend, analysis logic, backend-side logic
 - **Sahil Bisht** — Research, design, and documentation
-
----
-
-## Placeholders to fill in before submission
-
-- `[ADD LIVE LINK]` — Replace with your deployed Vercel URL.
-- `[ADD GITHUB LINK]` — Replace with your public GitHub repository URL.
