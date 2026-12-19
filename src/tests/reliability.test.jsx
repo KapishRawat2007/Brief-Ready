@@ -7,6 +7,7 @@ import App from '../App.jsx';
 import { computeNextScrolled } from '../utils/scrollState.js';
 import CustomCursor from '../components/CustomCursor.jsx';
 import ErrorBoundary from '../components/ErrorBoundary.jsx';
+import HistoryEntryRow from '../components/HistoryEntryRow.jsx';
 import RootApp from '../components/RootApp.jsx';
 import { CURSOR_PREF_KEY, readCursorPreference, writeCursorPreference } from '../hooks/useCursor.js';
 import { MESSAGES, clampCodePointRange } from '../engine/utils.js';
@@ -428,5 +429,260 @@ describe('Reliability & Component tests (RL-1 to RL-11)', () => {
     expect(computeNextScrolled(5, true)).toBe(false);
     expect(computeNextScrolled(0, true)).toBe(false);
     expect(computeNextScrolled(-10, true)).toBe(false);
+  });
+
+  it('HistoryEntryRow rename closes on Save/Enter, rejects empty, closes on unchanged/Escape/Cancel, and updates App History', async () => {
+    const user = userEvent.setup();
+
+    // 1. Standalone unit test on HistoryEntryRow: unchanged name, empty name, Escape, double-click Save
+    const onRenameSpy = vi.fn((_id, title) => ({ ok: true, title }));
+    const entry = {
+      id: 'h-1',
+      title: 'Original brief title',
+      updatedAt: '2026-12-10T10:00:00Z',
+      counts: { confirmed: 1, unclear: 0, missing: 2 },
+      replies: [],
+    };
+    const { rerender } = render(
+      <ul>
+        <HistoryEntryRow
+          entry={entry}
+          isActive
+          onOpen={vi.fn()}
+          onRename={onRenameSpy}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </ul>,
+    );
+
+    // Unchanged title -> closes without calling onRename and returns focus to Rename
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const renameInput = screen.getByLabelText('Rename history entry');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByLabelText('Rename history entry')).not.toBeInTheDocument();
+    expect(onRenameSpy).not.toHaveBeenCalled();
+
+    // Empty/whitespace name -> inline error and field stays open
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    fireEvent.change(screen.getByLabelText('Rename history entry'), { target: { value: '   ' } });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Title cannot be empty.');
+    expect(screen.getByLabelText('Rename history entry')).toBeInTheDocument();
+
+    // Escape closes and restores old name
+    fireEvent.keyDown(screen.getByLabelText('Rename history entry'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Rename history entry')).not.toBeInTheDocument();
+    expect(screen.getByText('Original brief title')).toBeInTheDocument();
+
+    // Too-long name (> 80 chars) -> inline error and stays open; outside pointerdown closes cleanly
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    fireEvent.change(screen.getByLabelText('Rename history entry'), {
+      target: { value: 'X'.repeat(81) },
+    });
+    const overLenSpy = vi.fn(() => ({ ok: false, error: 'Title must be at most 80 characters.' }));
+    rerender(
+      <ul>
+        <HistoryEntryRow
+          entry={entry}
+          isActive
+          onOpen={vi.fn()}
+          onRename={overLenSpy}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </ul>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('80 characters');
+    expect(screen.getByLabelText('Rename history entry')).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByLabelText('Rename history entry')).not.toBeInTheDocument();
+
+    // Valid Save -> calls onRename once, closes rename input, shows Renamed feedback
+    rerender(
+      <ul>
+        <HistoryEntryRow
+          entry={entry}
+          isActive
+          onOpen={vi.fn()}
+          onRename={onRenameSpy}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </ul>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    fireEvent.change(screen.getByLabelText('Rename history entry'), {
+      target: { value: '  Updated brief title  ' },
+    });
+    const saveBtn = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(saveBtn);
+    fireEvent.click(saveBtn);
+    expect(onRenameSpy).toHaveBeenCalledTimes(1);
+    expect(onRenameSpy).toHaveBeenCalledWith('h-1', 'Updated brief title');
+    expect(screen.queryByLabelText('Rename history entry')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Renamed').length).toBeGreaterThanOrEqual(1);
+
+    rerender(
+      <ul>
+        <HistoryEntryRow
+          entry={{ ...entry, title: 'Updated brief title' }}
+          isActive
+          onOpen={vi.fn()}
+          onRename={onRenameSpy}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </ul>,
+    );
+    expect(screen.getByText('Updated brief title')).toBeInTheDocument();
+
+    cleanup();
+
+    // 2. Full App History rename flow (including storage-blocked session fallback still closing rename)
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Client request'), {
+      target: { value: 'Build a website by 20 December' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    await screen.findByRole('tab', { name: /Reply/i });
+
+    await user.click(screen.getByRole('button', { name: /History/i }));
+    const historyDialog = document.querySelector('.history-dialog');
+    await user.click(within(historyDialog).getByRole('button', { name: 'Rename' }));
+    const appRenameInput = within(historyDialog).getByLabelText('Rename history entry');
+    fireEvent.change(appRenameInput, { target: { value: 'Dental Clinic Website' } });
+    await user.click(within(historyDialog).getByRole('button', { name: 'Save' }));
+
+    expect(within(historyDialog).queryByLabelText('Rename history entry')).not.toBeInTheDocument();
+    expect(within(historyDialog).getByText('Dental Clinic Website')).toBeInTheDocument();
+    expect(within(historyDialog).getAllByText('Renamed').length).toBeGreaterThanOrEqual(1);
+
+    // Block storage writes and verify rename still works in memory & closes cleanly
+    const origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    try {
+      await user.click(within(historyDialog).getByRole('button', { name: 'Rename' }));
+      fireEvent.change(within(historyDialog).getByLabelText('Rename history entry'), {
+        target: { value: 'Clinic Phase 2' },
+      });
+      fireEvent.keyDown(within(historyDialog).getByLabelText('Rename history entry'), {
+        key: 'Enter',
+      });
+      expect(within(historyDialog).queryByLabelText('Rename history entry')).not.toBeInTheDocument();
+      expect(within(historyDialog).getByText('Clinic Phase 2')).toBeInTheDocument();
+    } finally {
+      Storage.prototype.setItem = origSetItem;
+    }
+
+    // Rename button reference unused warning prevention
+    void renameInput;
+  });
+
+  it('UI Reply merge rejects pasted question list and merges Other details numbered reply', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Detailed request' }));
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+
+    const replyTab = await screen.findByRole('tab', { name: /Reply/i });
+    await user.click(screen.getByRole('tab', { name: /Questions/i }));
+    const questionsValue = screen.getByRole('textbox', { name: 'Questions for the client' }).value;
+
+    await user.click(replyTab);
+    const replyBox = screen.getByRole('textbox', { name: 'Client reply' });
+
+    // Pasting the question list shows friendly message and does NOT open merge dialog
+    fireEvent.change(replyBox, { target: { value: questionsValue } });
+    await user.click(screen.getByRole('button', { name: 'Preview merge' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "This looks like the list of questions, not the client's answers. Paste the client's reply instead.",
+    );
+    expect(document.querySelector('.merge-preview-dialog[open]')).toBeNull();
+
+    // Pasting valid numbered reply opens preview with all 3 Other details items Confirmed on Accept
+    fireEvent.change(replyBox, {
+      target: {
+        value: '1. Razorpay 2. 50% advance and 50% on delivery 3. Yes, 3 months of free support',
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'Preview merge' }));
+    const mergeDialog = document.querySelector('.merge-preview-dialog[open]');
+    expect(mergeDialog).not.toBeNull();
+    expect(within(mergeDialog).getByText(/Moving to Confirmed \(3\)/i)).toBeInTheDocument();
+    await user.click(within(mergeDialog).getByRole('button', { name: 'Accept' }));
+
+    await user.click(screen.getByRole('tab', { name: /Questions/i }));
+    expect(screen.getByRole('textbox', { name: 'Questions for the client' }).value).toBe('No open questions.');
+  });
+
+  it('Reproduces Bug 3 & Bug 4: unmatched shows exact message, Matched by number & Brief update, and immediate refresh retains merge in History', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Detailed request' }));
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+
+    const replyTab = await screen.findByRole('tab', { name: /Reply/i });
+    await user.click(replyTab);
+
+    const replyBox = screen.getByRole('textbox', { name: 'Client reply' });
+
+    // Unmatched vague reply shows "No answers could be matched" and manual assignment dropdown
+    fireEvent.change(replyBox, { target: { value: 'Not sure yet, will let you know' } });
+    await user.click(screen.getByRole('button', { name: 'Preview merge' }));
+    const emptyMergeDialog = document.querySelector('.merge-preview-dialog[open]');
+    expect(emptyMergeDialog).not.toBeNull();
+    expect(within(emptyMergeDialog).getByText(/No answers could be matched/i)).toBeInTheDocument();
+    expect(within(emptyMergeDialog).getByLabelText('Assign to open point or ignore')).toBeInTheDocument();
+    await user.click(within(emptyMergeDialog).getByRole('button', { name: 'Cancel' }));
+
+    // Numbered reply shows "Matched by number", Confirmed count & Brief update, and survives immediate refresh
+    fireEvent.change(replyBox, {
+      target: {
+        value: '1. Razorpay 2. 50% advance and 50% on delivery 3. Yes, 3 months of free support',
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'Preview merge' }));
+    const mergeDialog = document.querySelector('.merge-preview-dialog[open]');
+    expect(within(mergeDialog).getAllByText(/Matched by number/i)).toHaveLength(3);
+    await user.click(within(mergeDialog).getByRole('button', { name: 'Accept' }));
+
+    await user.click(screen.getByRole('tab', { name: 'Brief' }));
+    const briefValue = screen.getByRole('textbox', { name: 'Draft brief' }).value;
+    expect(briefValue).toContain('Yes, 3 months of free support (Client reply)');
+
+    // Immediate unmount + remount (simulating page refresh before any 500ms debounce timer fires)
+    cleanup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /History/i }));
+    const historyDialog = document.querySelector('.history-dialog[open]');
+    expect(within(historyDialog).getByText(/Replies merged: 1/i)).toBeInTheDocument();
+
+    // Exception during reply merge preview logs to console.error and renders Reset option
+    await user.click(within(historyDialog).getByRole('button', { name: 'Open' }));
+    const spyErr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const replyModule = await import('../engine/replyMerge.js');
+    const previewSpy = vi.spyOn(replyModule, 'previewMerge').mockImplementationOnce(() => {
+      throw new Error('Injected merge preview failure');
+    });
+    try {
+      await user.click(await screen.findByRole('tab', { name: /Reply/i }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Client reply' }), {
+        target: { value: 'Razorpay.' },
+      });
+      await user.click(screen.getByRole('button', { name: 'Preview merge' }));
+      const alertBox = screen.getByRole('alert');
+      expect(alertBox).toHaveTextContent(/Something went wrong/i);
+      expect(within(alertBox).getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+      expect(spyErr).toHaveBeenCalled();
+    } finally {
+      previewSpy.mockRestore();
+      spyErr.mockRestore();
+    }
   });
 });

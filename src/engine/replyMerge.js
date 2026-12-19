@@ -2,10 +2,16 @@ import { buildBrief, buildChecklist, buildQuestions } from './builders.js';
 import { resolveDate } from './dateResolver.js';
 import { extractConfirmedItems } from './extractors.js';
 import {
+  QUESTION_LIST_ERROR_MESSAGE,
   REPLY_TOPIC_KEYWORDS,
-  SINGLE_VALUE_KINDS,
   SPECIFIC_DECISION_KEYS,
+  detectPaymentGatewayAnswer,
+  detectPaymentTermsAnswer,
+  detectSupportAnswer,
+  extractMeaningfulTokens,
   findTopicKeywordHit,
+  isUncertainText,
+  scoreQuestionOverlap,
 } from './replyTopics.js';
 import { dedupeAndResolveOverlaps, sortQuestions } from './utils.js';
 import { extractUnclearItems } from './vagueTerms.js';
@@ -40,28 +46,131 @@ export function computeReplyId(replyText) {
   return `reply-${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-/**
- * Split reply text into non-empty segments at line breaks, list markers, sentence ends,
- * and semicolons, keeping exact [start, end) offsets into `replyText`.
- */
-export function segmentReply(replyText) {
-  if (typeof replyText !== 'string' || !replyText.trim()) return [];
+const LEAD_CLAUSE_NO_COMMA_SPLIT_RE =
+  /^(?:yes|yep|yeah|no|nope|sure|okay|ok|well|actually|maybe|probably|not sure|not sure yet)$/i;
 
-  // Split on line breaks, semicolons, and sentence endings, preserving [start, end) offsets.
+const QUESTION_GROUP_HEADER_RE = /^(?:Scope and deadline|Content and delivery|Other details)$/i;
+
+function trimRangePeriodAndSpace(text, start, end) {
+  let s = start;
+  let e = end;
+  while (s < e && /\s/.test(text[s])) s += 1;
+  while (e > s && /\s/.test(text[e - 1])) e -= 1;
+  if (e > s && text[e - 1] === '.') {
+    e -= 1;
+    while (e > s && /\s/.test(text[e - 1])) e -= 1;
+  }
+  return { start: s, end: e };
+}
+
+/**
+ * Detect whether pasted text looks like the exported questions list rather than a client reply (Fix C).
+ */
+export function looksLikeQuestionList(replyText, openPoints = []) {
+  if (typeof replyText !== 'string' || !replyText.trim()) return false;
+
+  const hasHeading = /^\s*questions\s+for\s+the\s+client\b/im.test(replyText);
+  const hasTotalBadge = /\(\s*\d+\s+total\s*\)/i.test(replyText);
+  if (hasHeading || (hasTotalBadge && replyText.includes('?'))) {
+    return true;
+  }
+
+  const questionTokenSets = openPoints
+    .map((item) => item?.question)
+    .filter((q) => typeof q === 'string' && q.trim())
+    .map((q) => new Set(extractMeaningfulTokens(q)));
+
+  if (questionTokenSets.length === 0) return false;
+
+  const lines = replyText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !QUESTION_GROUP_HEADER_RE.test(line));
+
+  if (lines.length === 0) return false;
+
+  let questionLineCount = 0;
+  let matchedQuestionCount = 0;
+
+  for (const line of lines) {
+    if (!line.endsWith('?')) continue;
+    questionLineCount += 1;
+    const stripped = line.replace(/^\d{1,2}[.)]\s+/, '');
+    const lineTokens = extractMeaningfulTokens(stripped);
+    if (lineTokens.length === 0) continue;
+
+    const overlapsOpenQuestion = questionTokenSets.some((qSet) => {
+      if (qSet.size === 0) return false;
+      let shared = 0;
+      for (const tok of lineTokens) {
+        if (qSet.has(tok)) shared += 1;
+      }
+      return shared >= 3 || shared / qSet.size >= 0.55;
+    });
+
+    if (overlapsOpenQuestion) {
+      matchedQuestionCount += 1;
+    }
+  }
+
+  if (matchedQuestionCount >= 2) return true;
+  if (matchedQuestionCount === 1 && questionLineCount === lines.length) return true;
+  return false;
+}
+
+/**
+ * Find sequential numbered list markers like "1. ... 2. ... 3. ..." across lines or inline.
+ */
+function findNumberedMarkers(text) {
+  const markers = [];
+  const re = /(?:^|[\n\r;]|(?<=\s))(\d{1,2})([.)])\s+(?=\S)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const num = Number.parseInt(m[1], 10);
+    if (num < 1 || num > 99) continue;
+    const atLineStart = m.index === 0 || text[m.index - 1] === '\n' || text[m.index - 1] === '\r';
+    const prev = markers[markers.length - 1];
+    if (atLineStart || num === 1 || (prev && num === prev.num + 1)) {
+      markers.push({
+        num,
+        markerStart: m.index,
+        contentStart: m.index + m[0].length,
+        atLineStart,
+      });
+    }
+  }
+
+  // Keep only a valid list: either at line starts, or starting at 1, or 2+ sequential markers
+  if (markers.length === 1 && !markers[0].atLineStart && markers[0].num !== 1) {
+    return [];
+  }
+  return markers;
+}
+
+/**
+ * Split a chunk into sentence / newline / refined comma clauses, inheriting an optional listNumber.
+ */
+function splitChunkIntoSegments(replyText, chunkStart, chunkEnd, listNumber, segments) {
   const rawRanges = [];
-  let segStart = 0;
-  for (let i = 0; i < replyText.length; i += 1) {
+  let segStart = chunkStart;
+  for (let i = chunkStart; i < chunkEnd; i += 1) {
     const ch = replyText[i];
+    if (ch === '.') {
+      const prev = replyText[i - 1] || '';
+      const next = replyText[i + 1] || '';
+      // Keep decimals ($1.50) and domains/abbreviations (Cal.com, Next.js, Authorize.Net) intact
+      if (/\d/.test(prev) && /\d/.test(next)) continue;
+      if (/[a-z]/i.test(prev) && /[a-z]/i.test(next)) continue;
+    }
     if (ch === '\n' || ch === ';' || ch === '.' || ch === '!' || ch === '?') {
       rawRanges.push([segStart, i + (ch === '.' || ch === '!' || ch === '?' ? 1 : 0)]);
       segStart = i + 1;
     }
   }
-  if (segStart < replyText.length) {
-    rawRanges.push([segStart, replyText.length]);
+  if (segStart < chunkEnd) {
+    rawRanges.push([segStart, chunkEnd]);
   }
 
-  // Refine comma-separated clauses cleanly when a single line contains multiple distinct answers
   const refined = [];
   for (const [rStart, rEnd] of rawRanges) {
     const slice = replyText.slice(rStart, rEnd);
@@ -71,10 +180,11 @@ export function segmentReply(replyText) {
       if (slice[idx] === ',') {
         const left = slice.slice(pStart, idx);
         const right = slice.slice(idx + 1);
-        // Split comma when right looks like a new clause (not "15 Dec, 2026" or "$1,000")
         const isNumberComma = /\d$/.test(left) && /^\d/.test(right);
         const isYearComma = /\d{1,2}$/.test(left) && /^\s*\d{4}\b/.test(right);
-        if (!isNumberComma && !isYearComma && right.trim().length > 2) {
+        const isLeadWord = LEAD_CLAUSE_NO_COMMA_SPLIT_RE.test(left.trim());
+        const isUncertainClausePair = isUncertainText(left) && isUncertainText(right);
+        if (!isNumberComma && !isYearComma && !isLeadWord && !isUncertainClausePair && right.trim().length > 2) {
           parts.push([rStart + pStart, rStart + idx]);
           pStart = idx + 1;
         }
@@ -84,20 +194,17 @@ export function segmentReply(replyText) {
     refined.push(...parts);
   }
 
-  const segments = [];
   for (const [rawStart, rawEnd] of refined) {
     let start = rawStart;
     let end = rawEnd;
     while (start < end && /[\s\-*•]/.test(replyText[start])) {
-      // Skip leading whitespace and bullet markers like "- " or "* "
       if ((replyText[start] === '-' || replyText[start] === '*') && !/\s/.test(replyText[start + 1] || '')) {
         break;
       }
       start += 1;
     }
-    // Strip leading numbered marker like "1. "
     const sliceCheck = replyText.slice(start, end);
-    const numPrefix = /^\d+\.\s+/.exec(sliceCheck);
+    const numPrefix = /^\d{1,2}[.)]\s+/.exec(sliceCheck);
     if (numPrefix) {
       start += numPrefix[0].length;
     }
@@ -110,8 +217,35 @@ export function segmentReply(replyText) {
         quote: replyText.slice(start, end),
         start,
         end,
+        listNumber: listNumber ?? null,
       });
     }
+  }
+}
+
+/**
+ * Split reply text into non-empty segments at numbered markers, line breaks, sentence ends,
+ * and semicolons, keeping exact [start, end) offsets into `replyText`.
+ */
+export function segmentReply(replyText) {
+  if (typeof replyText !== 'string' || !replyText.trim()) return [];
+
+  const markers = findNumberedMarkers(replyText);
+  const segments = [];
+
+  if (markers.length === 0) {
+    splitChunkIntoSegments(replyText, 0, replyText.length, null, segments);
+    return segments;
+  }
+
+  if (markers[0].markerStart > 0) {
+    splitChunkIntoSegments(replyText, 0, markers[0].markerStart, null, segments);
+  }
+
+  for (let i = 0; i < markers.length; i += 1) {
+    const marker = markers[i];
+    const nextStart = i + 1 < markers.length ? markers[i + 1].markerStart : replyText.length;
+    splitChunkIntoSegments(replyText, marker.contentStart, nextStart, marker.num, segments);
   }
 
   return segments;
@@ -123,13 +257,36 @@ function decisionKeyOfItem(item) {
   return null;
 }
 
+function singleValueBucketOf(item) {
+  const key = decisionKeyOfItem(item);
+  if (key === 'paymentGateway') return 'paymentGateway';
+  if (key === 'paymentTerms') return 'paymentTerms';
+  if (key === 'budget' || (item.kind === 'budget' && key !== 'paymentTerms')) return 'budget';
+  if (item.kind === 'deadline' || key === 'deadline') return 'deadline';
+  if (item.kind === 'pages' || key === 'pages') return 'pages';
+  if (item.kind === 'feature' && item.quote) {
+    const gw = detectPaymentGatewayAnswer(item.quote, { hasTopicContext: false });
+    if (gw && !gw.uncertain) return 'paymentGateway';
+  }
+  return null;
+}
+
 function matchesExtractorHit(openItem, hit) {
   const key = decisionKeyOfItem(openItem);
+  if (key === 'paymentGateway') {
+    return hit.decisionKey === 'paymentGateway';
+  }
+  if (key === 'paymentTerms') {
+    return hit.decisionKey === 'paymentTerms';
+  }
+  if (key === 'support') {
+    return hit.decisionKey === 'support';
+  }
   if (openItem.kind === 'deadline' || key === 'deadline') {
     return hit.kind === 'deadline';
   }
   if (openItem.kind === 'budget' || key === 'budget') {
-    return hit.kind === 'budget';
+    return hit.kind === 'budget' && hit.decisionKey !== 'paymentTerms';
   }
   if (openItem.kind === 'pages' || key === 'pages') {
     return hit.kind === 'pages';
@@ -138,7 +295,7 @@ function matchesExtractorHit(openItem, hit) {
     return hit.kind === 'deliverable';
   }
   if (openItem.kind === 'feature' || key === 'features') {
-    return hit.kind === 'feature';
+    return hit.kind === 'feature' && hit.decisionKey !== 'paymentGateway';
   }
   if (openItem.kind === 'platform' || key === 'platform') {
     return hit.kind === 'platform';
@@ -158,15 +315,20 @@ function matchesExtractorHit(openItem, hit) {
   return false;
 }
 
-function normalizeComparableValue(kind, quote, resolved) {
-  if (kind === 'deadline' && resolved && !resolved.invalid) {
+function normalizeComparableValue(kindOrBucket, quote, resolved) {
+  if (kindOrBucket === 'paymentGateway') {
+    const gw = detectPaymentGatewayAnswer(quote || '');
+    if (gw && !gw.uncertain && gw.normalized) return gw.normalized;
+    return (quote || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+  if (kindOrBucket === 'deadline' && resolved && !resolved.invalid) {
     return resolved.endISO ? `${resolved.startISO}..${resolved.endISO}` : resolved.startISO;
   }
-  if (kind === 'budget') {
+  if (kindOrBucket === 'budget') {
     const numStr = (quote || '').replace(/[^\d.]/g, '');
     return numStr || (quote || '').trim().toLowerCase();
   }
-  if (kind === 'pages') {
+  if (kindOrBucket === 'pages') {
     const lower = (quote || '').trim().toLowerCase();
     const digitMatch = /\d+/.exec(lower);
     if (digitMatch) return digitMatch[0];
@@ -201,6 +363,131 @@ function isSpecificOpenItem(item) {
   return false;
 }
 
+function buildSyntheticHitsForSegments(replyText, segments) {
+  const syntheticConfirmed = [];
+  const syntheticUnclear = [];
+
+  for (const seg of segments) {
+    const gw = detectPaymentGatewayAnswer(seg.quote);
+    if (gw) {
+      const start = seg.start + gw.startOffset;
+      const end = seg.start + gw.endOffset;
+      if (gw.uncertain) {
+        syntheticUnclear.push({
+          decisionKey: 'paymentGateway',
+          kind: 'feature',
+          quote: replyText.slice(start, end),
+          start,
+          end,
+          segIndex: seg.index,
+        });
+      } else if (end > start) {
+        syntheticConfirmed.push({
+          kind: 'feature',
+          decisionKey: 'paymentGateway',
+          label: 'Payment / third-party integration',
+          priority: 3,
+          status: 'confirmed',
+          quote: replyText.slice(start, end),
+          start,
+          end,
+          resolved: null,
+          normalized: gw.normalized,
+          segIndex: seg.index,
+        });
+      }
+    }
+
+    const terms = detectPaymentTermsAnswer(seg.quote);
+    if (terms) {
+      const start = seg.start + terms.startOffset;
+      const end = seg.start + terms.endOffset;
+      if (terms.uncertain) {
+        syntheticUnclear.push({
+          decisionKey: 'paymentTerms',
+          kind: 'budget',
+          quote: replyText.slice(start, end),
+          start,
+          end,
+          segIndex: seg.index,
+        });
+      } else if (end > start) {
+        syntheticConfirmed.push({
+          kind: 'budget',
+          decisionKey: 'paymentTerms',
+          label: 'Payment terms',
+          priority: 3,
+          status: 'confirmed',
+          quote: replyText.slice(start, end),
+          start,
+          end,
+          resolved: null,
+          normalized: terms.normalized,
+          segIndex: seg.index,
+        });
+      }
+    }
+
+    const sup = detectSupportAnswer(seg.quote);
+    if (sup) {
+      const start = seg.start + sup.startOffset;
+      const end = seg.start + sup.endOffset;
+      if (sup.uncertain) {
+        syntheticUnclear.push({
+          decisionKey: 'support',
+          kind: 'other',
+          quote: replyText.slice(start, end),
+          start,
+          end,
+          segIndex: seg.index,
+        });
+      } else if (end > start) {
+        syntheticConfirmed.push({
+          kind: 'other',
+          decisionKey: 'support',
+          label: 'Ongoing support',
+          priority: 3,
+          status: 'confirmed',
+          quote: replyText.slice(start, end),
+          start,
+          end,
+          resolved: null,
+          normalized: sup.normalized,
+          segIndex: seg.index,
+        });
+      }
+    }
+  }
+
+  return { syntheticConfirmed, syntheticUnclear };
+}
+
+function tryTargetSpecificSynthetic(replyText, seg, openItem) {
+  const key = decisionKeyOfItem(openItem);
+  if (key === 'paymentGateway') {
+    const gw = detectPaymentGatewayAnswer(seg.quote, { hasTopicContext: true });
+    if (!gw) return null;
+    const start = seg.start + gw.startOffset;
+    const end = seg.start + gw.endOffset;
+    return { ...gw, quote: replyText.slice(start, end), start, end };
+  }
+  if (key === 'paymentTerms') {
+    const terms = detectPaymentTermsAnswer(seg.quote, { hasTopicContext: true });
+    if (!terms) return null;
+    const start = seg.start + terms.startOffset;
+    const end = seg.start + terms.endOffset;
+    return { ...terms, quote: replyText.slice(start, end), start, end };
+  }
+  if (key === 'support') {
+    const sup = detectSupportAnswer(seg.quote, { allowBareYesNo: true, hasTopicContext: true });
+    if (!sup) return null;
+    const start = seg.start + sup.startOffset;
+    const end = seg.start + sup.endOffset;
+    return { ...sup, quote: replyText.slice(start, end), start, end };
+  }
+  return null;
+}
+
 /**
  * Pure merge preview: does not mutate `state` or any item.
  */
@@ -212,6 +499,7 @@ export function previewMerge(state, reply, dictionary = null) {
 
   const items = Array.isArray(state?.items) ? state.items : [];
   const openPoints = items.filter((item) => item.status === 'missing' || item.status === 'unclear');
+  const orderedOpenPoints = sortQuestions(openPoints);
 
   if (existingReplies.some((r) => r.id === replyId)) {
     return {
@@ -219,6 +507,26 @@ export function previewMerge(state, reply, dictionary = null) {
       replyText,
       receivedOn,
       alreadyMerged: true,
+      isQuestionList: false,
+      error: '',
+      segments: [],
+      changes: [],
+      vagueNoChange: [],
+      conflicts: [],
+      possible: [],
+      unmatched: [],
+      summary: { answered: 0, total: openPoints.length },
+    };
+  }
+
+  if (looksLikeQuestionList(replyText, openPoints)) {
+    return {
+      replyId,
+      replyText,
+      receivedOn,
+      alreadyMerged: false,
+      isQuestionList: true,
+      error: QUESTION_LIST_ERROR_MESSAGE,
       segments: [],
       changes: [],
       vagueNoChange: [],
@@ -230,27 +538,63 @@ export function previewMerge(state, reply, dictionary = null) {
   }
 
   const segments = segmentReply(replyText);
+  const { syntheticConfirmed, syntheticUnclear } = buildSyntheticHitsForSegments(replyText, segments);
+
   const rawConfirmed = extractConfirmedItems(replyText);
   const rawUnclear = extractUnclearItems(replyText, dictionary);
   const resolvedHits = dedupeAndResolveOverlaps([...rawConfirmed, ...rawUnclear]).map((hit) => {
     if (hit.status === 'confirmed' && hit.kind === 'deadline') {
       const resolved = resolveDate(hit.quote, receivedOn);
       if (resolved && resolved.invalid) {
-        return { ...hit, status: 'unclear', resolved: null };
+        return { ...hit, status: 'unclear', resolved: null, invalidDate: true };
       }
       return { ...hit, resolved };
     }
     return hit;
   });
 
-  const confirmedHits = resolvedHits.filter((h) => h.status === 'confirmed');
-  const unclearHits = resolvedHits.filter((h) => h.status === 'unclear');
+  const baseConfirmedHits = resolvedHits.filter((h) => h.status === 'confirmed');
+  const unclearHits = resolvedHits.filter((h) => {
+    if (h.status !== 'unclear') return false;
+    // Do not let payment split tokens like "30/40/30" falsely turn deadline into Unclear as invalid dates
+    if (
+      h.invalidDate &&
+      syntheticConfirmed.some(
+        (syn) => syn.decisionKey === 'paymentTerms' && h.start < syn.end && syn.start < h.end,
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  // Combine extracted confirmed hits + synthetic reply-specific hits (avoiding double-counting same range)
+  const confirmedHits = [...baseConfirmedHits];
+  for (const syn of syntheticConfirmed) {
+    const dupIndex = confirmedHits.findIndex(
+      (h) => h.kind === syn.kind && h.start <= syn.start && h.end >= syn.end,
+    );
+    if (dupIndex >= 0) {
+      if (syn.decisionKey && !confirmedHits[dupIndex].decisionKey) {
+        confirmedHits[dupIndex] = { ...confirmedHits[dupIndex], decisionKey: syn.decisionKey };
+      }
+    } else {
+      confirmedHits.push(syn);
+    }
+  }
 
   const changes = [];
   const vagueNoChange = [];
   const conflicts = [];
   const possible = [];
   const matchedSegmentIndices = new Set();
+  const matchedHitKeySet = new Set();
+  const conflictedHitKeys = new Set();
+  const handledOpenItemIds = new Set();
+
+  function hitKeyOf(hit) {
+    return `${hit.kind}:${hit.decisionKey || ''}:${hit.start}:${hit.end}`;
+  }
 
   function markSegmentMatched(start, end) {
     for (const seg of segments) {
@@ -261,25 +605,26 @@ export function previewMerge(state, reply, dictionary = null) {
   }
 
   // 1. Check single-value Confirmed items in existing state for conflicts against specific reply hits
-  const singleConfirmed = items.filter(
-    (item) => item.status === 'confirmed' && SINGLE_VALUE_KINDS.has(item.kind),
-  );
+  const singleConfirmed = items.filter((item) => item.status === 'confirmed' && singleValueBucketOf(item) !== null);
   const conflictedItemIds = new Set();
 
   for (const existing of singleConfirmed) {
-    const matchingHit = confirmedHits.find((h) => h.kind === existing.kind);
+    const bucket = singleValueBucketOf(existing);
+    const matchingHit = confirmedHits.find((h) => {
+      if (bucket === 'paymentGateway') return h.decisionKey === 'paymentGateway';
+      if (bucket === 'paymentTerms') return h.decisionKey === 'paymentTerms';
+      if (bucket === 'budget') return h.kind === 'budget' && h.decisionKey !== 'paymentTerms';
+      return h.kind === bucket;
+    });
     if (!matchingHit) continue;
     markSegmentMatched(matchingHit.start, matchingHit.end);
 
-    const earlierVal = normalizeComparableValue(existing.kind, existing.quote, existing.resolved);
-    const proposedVal = normalizeComparableValue(
-      matchingHit.kind,
-      matchingHit.quote,
-      matchingHit.resolved,
-    );
+    const earlierVal = normalizeComparableValue(bucket, existing.quote, existing.resolved);
+    const proposedVal = normalizeComparableValue(bucket, matchingHit.quote, matchingHit.resolved);
 
     if (earlierVal !== proposedVal) {
       conflictedItemIds.add(existing.id);
+      conflictedHitKeys.add(hitKeyOf(matchingHit));
       const lastEv =
         Array.isArray(existing.evidence) && existing.evidence.length > 0
           ? existing.evidence[existing.evidence.length - 1]
@@ -301,23 +646,153 @@ export function previewMerge(state, reply, dictionary = null) {
           resolved: matchingHit.resolved || null,
         },
       });
+    } else if (bucket === 'paymentGateway' || bucket === 'paymentTerms') {
+      matchedHitKeySet.add(hitKeyOf(matchingHit));
     }
   }
 
-  // 2. Match open points (Missing and Unclear)
-  const usedConfirmedHitKeys = new Set();
+  // 2. Pass A: Map explicitly numbered reply items ("1. ... 2. ... 3. ...") to ordered open questions
+  for (const seg of segments) {
+    if (!seg.listNumber || seg.listNumber < 1 || seg.listNumber > orderedOpenPoints.length) {
+      continue;
+    }
+    const targetItem = orderedOpenPoints[seg.listNumber - 1];
+    if (!targetItem || handledOpenItemIds.has(targetItem.id) || conflictedItemIds.has(targetItem.id)) {
+      continue;
+    }
 
-  for (const openItem of openPoints) {
+    const segConfirmed = confirmedHits.filter((c) => c.start >= seg.start && c.end <= seg.end);
+    const segUnclear = unclearHits.find((u) => u.start >= seg.start && u.end <= seg.end);
+
+    // If this numbered segment carries a strong specific hit for a DIFFERENT open point, skip Pass A
+    // and let topic-based matching assign it accurately.
+    const hitsTarget = segConfirmed.find((hit) => matchesExtractorHit(targetItem, hit));
+    const targetSynthetic = tryTargetSpecificSynthetic(replyText, seg, targetItem);
+    const hitsDifferentSpecific =
+      !hitsTarget &&
+      !targetSynthetic &&
+      segConfirmed.some((hit) =>
+        orderedOpenPoints.some((other) => other.id !== targetItem.id && matchesExtractorHit(other, hit)),
+      );
+    if (hitsDifferentSpecific) continue;
+
+    const cleanRange = trimRangePeriodAndSpace(replyText, seg.start, seg.end);
+    const cleanQuote = replyText.slice(cleanRange.start, cleanRange.end) || seg.quote;
+
+    if ((targetSynthetic && targetSynthetic.uncertain) || (isUncertainText(seg.quote) && segConfirmed.length === 0) || (segUnclear && segConfirmed.length === 0 && !targetSynthetic)) {
+      const unclearQuote = segUnclear ? segUnclear.quote : targetSynthetic ? targetSynthetic.quote : cleanQuote;
+      const uStart = segUnclear ? segUnclear.start : targetSynthetic ? targetSynthetic.start : cleanRange.start;
+      const uEnd = segUnclear ? segUnclear.end : targetSynthetic ? targetSynthetic.end : cleanRange.end;
+      markSegmentMatched(seg.start, seg.end);
+      handledOpenItemIds.add(targetItem.id);
+      vagueNoChange.push({
+        itemId: targetItem.id,
+        label: targetItem.label,
+        previousStatus: targetItem.status,
+        nextStatus: 'unclear',
+        quote: unclearQuote,
+        start: uStart,
+        end: uEnd,
+        matchedByNumber: seg.listNumber,
+      });
+      continue;
+    }
+
+    if (targetSynthetic && !targetSynthetic.uncertain) {
+      markSegmentMatched(seg.start, seg.end);
+      for (const h of segConfirmed) {
+        if (matchesExtractorHit(targetItem, h)) {
+          matchedHitKeySet.add(hitKeyOf(h));
+        }
+      }
+      handledOpenItemIds.add(targetItem.id);
+      changes.push({
+        itemId: targetItem.id,
+        kind: targetItem.kind,
+        label: targetItem.label,
+        previousStatus: targetItem.status,
+        quote: targetSynthetic.quote,
+        start: targetSynthetic.start,
+        end: targetSynthetic.end,
+        resolved: null,
+        matchedByNumber: seg.listNumber,
+      });
+      continue;
+    }
+
+    if (isSpecificOpenItem(targetItem) && hitsTarget) {
+      markSegmentMatched(seg.start, seg.end);
+      matchedHitKeySet.add(hitKeyOf(hitsTarget));
+      handledOpenItemIds.add(targetItem.id);
+      changes.push({
+        itemId: targetItem.id,
+        kind: targetItem.kind,
+        label: targetItem.label,
+        previousStatus: targetItem.status,
+        quote: hitsTarget.quote,
+        start: hitsTarget.start,
+        end: hitsTarget.end,
+        resolved: hitsTarget.resolved || null,
+        matchedByNumber: seg.listNumber,
+      });
+      continue;
+    }
+
+    // Non-specific numbered item -> propose as Possible for user verification
+    markSegmentMatched(seg.start, seg.end);
+    handledOpenItemIds.add(targetItem.id);
+    possible.push({
+      itemId: targetItem.id,
+      label: targetItem.label,
+      segmentQuote: cleanQuote,
+      quote: cleanQuote,
+      start: cleanRange.start,
+      end: cleanRange.end,
+      matchedByNumber: seg.listNumber,
+      matchReason: `Matched by number (#${seg.listNumber})`,
+    });
+  }
+
+  // 3. Pass B: Match remaining open points (Missing and Unclear) by extractors, uncertainty, or topics
+  for (const openItem of orderedOpenPoints) {
+    if (handledOpenItemIds.has(openItem.id)) continue;
     const key = decisionKeyOfItem(openItem);
 
-    // 2a. Try specific extractor hit when decision supports specific answers
+    // 3a. Check uncertain synthetic hit for this key first so e.g. "Maybe support, we will decide later" never confirms
+    const matchingSynthUnclear = syntheticUnclear.find((u) => u.decisionKey === key);
+    if (matchingSynthUnclear) {
+      markSegmentMatched(matchingSynthUnclear.start, matchingSynthUnclear.end);
+      handledOpenItemIds.add(openItem.id);
+      vagueNoChange.push({
+        itemId: openItem.id,
+        label: openItem.label,
+        previousStatus: openItem.status,
+        nextStatus: 'unclear',
+        quote: matchingSynthUnclear.quote,
+        start: matchingSynthUnclear.start,
+        end: matchingSynthUnclear.end,
+      });
+      continue;
+    }
+
+    // 3b. Try specific extractor hit when decision supports specific answers
     const specificHit = isSpecificOpenItem(openItem)
-      ? confirmedHits.find((hit) => matchesExtractorHit(openItem, hit))
+      ? confirmedHits.find(
+          (hit) =>
+            !matchedHitKeySet.has(hitKeyOf(hit)) &&
+            !conflictedHitKeys.has(hitKeyOf(hit)) &&
+            matchesExtractorHit(openItem, hit),
+        )
       : null;
 
     if (specificHit) {
-      usedConfirmedHitKeys.add(`${specificHit.kind}:${specificHit.start}`);
-      markSegmentMatched(specificHit.start, specificHit.end);
+      matchedHitKeySet.add(hitKeyOf(specificHit));
+      if (typeof specificHit.segIndex === 'number') {
+        matchedSegmentIndices.add(specificHit.segIndex);
+      } else {
+        markSegmentMatched(specificHit.start, specificHit.end);
+      }
+      handledOpenItemIds.add(openItem.id);
       changes.push({
         itemId: openItem.id,
         kind: openItem.kind,
@@ -331,16 +806,14 @@ export function previewMerge(state, reply, dictionary = null) {
       continue;
     }
 
-    // 2b. Check topic-only or vague segment match
+    // 3c. Check topic-only or vague segment match
     const keywords =
       openItem.source === 'dictionary' && openItem.triggerKeyword
         ? [openItem.triggerKeyword]
         : REPLY_TOPIC_KEYWORDS[key] || REPLY_TOPIC_KEYWORDS[openItem.kind] || [];
 
-    // Check if an unclear (vague) hit sits inside the reply and applies to this item
     let matchedVague = null;
     if (openItem.status === 'unclear' && openItem.quote) {
-      // Exact or same-kind vague word in reply
       matchedVague = unclearHits.find(
         (u) =>
           u.quote.toLowerCase() === openItem.quote.toLowerCase() ||
@@ -348,7 +821,6 @@ export function previewMerge(state, reply, dictionary = null) {
       );
     }
 
-    // Or a segment mentioning this topic contains only a vague term and no specific value
     if (!matchedVague && keywords.length > 0) {
       for (const seg of segments) {
         const kwHit = findTopicKeywordHit(seg.quote, keywords);
@@ -356,6 +828,10 @@ export function previewMerge(state, reply, dictionary = null) {
         const segConfirmed = confirmedHits.find((c) => c.start >= seg.start && c.end <= seg.end);
         if ((kwHit || openItem.kind === 'deadline') && segUnclear && !segConfirmed) {
           matchedVague = segUnclear;
+          break;
+        }
+        if (kwHit && isUncertainText(seg.quote) && !segConfirmed) {
+          matchedVague = { quote: seg.quote, start: seg.start, end: seg.end };
           break;
         }
       }
@@ -370,6 +846,7 @@ export function previewMerge(state, reply, dictionary = null) {
 
     if (matchedVague) {
       markSegmentMatched(matchedVague.start, matchedVague.end);
+      handledOpenItemIds.add(openItem.id);
       vagueNoChange.push({
         itemId: openItem.id,
         label: openItem.label,
@@ -382,25 +859,27 @@ export function previewMerge(state, reply, dictionary = null) {
       continue;
     }
 
-    // 2c. For non-specific topic-only decisions, check topic keywords -> goes to `possible`
+    // 3d. For non-specific topic-only decisions, check topic keywords -> goes to `possible`
     if (!isSpecificOpenItem(openItem) && keywords.length > 0) {
       for (const seg of segments) {
         const kwHit = findTopicKeywordHit(seg.quote, keywords);
         if (kwHit) {
           const segUnclear = unclearHits.find((u) => u.start >= seg.start && u.end <= seg.end);
-          if (segUnclear) {
+          if (segUnclear || isUncertainText(seg.quote)) {
             markSegmentMatched(seg.start, seg.end);
+            handledOpenItemIds.add(openItem.id);
             vagueNoChange.push({
               itemId: openItem.id,
               label: openItem.label,
               previousStatus: openItem.status,
               nextStatus: 'unclear',
-              quote: segUnclear.quote,
-              start: segUnclear.start,
-              end: segUnclear.end,
+              quote: segUnclear ? segUnclear.quote : seg.quote,
+              start: segUnclear ? segUnclear.start : seg.start,
+              end: segUnclear ? segUnclear.end : seg.end,
             });
           } else {
             markSegmentMatched(seg.start, seg.end);
+            handledOpenItemIds.add(openItem.id);
             possible.push({
               itemId: openItem.id,
               label: openItem.label,
@@ -416,11 +895,49 @@ export function previewMerge(state, reply, dictionary = null) {
     }
   }
 
-  // 2d. Add new multi-value Confirmed hits that don't duplicate existing Confirmed items
+  // 4. Fallback: match remaining unmatched segments to remaining open questions by question-keyword overlap
+  for (const seg of segments) {
+    if (matchedSegmentIndices.has(seg.index)) continue;
+    if (isUncertainText(seg.quote)) continue;
+    const hasUnclearOnly = unclearHits.some((u) => u.start >= seg.start && u.end <= seg.end);
+    if (hasUnclearOnly) continue;
+
+    let bestItem = null;
+    let bestScore = 0;
+    for (const openItem of orderedOpenPoints) {
+      if (handledOpenItemIds.has(openItem.id)) continue;
+      const score = scoreQuestionOverlap(openItem, seg.quote);
+      if (score > bestScore) {
+        bestScore = score;
+        bestItem = openItem;
+      }
+    }
+
+    if (bestItem && bestScore > 0) {
+      const cleanRange = trimRangePeriodAndSpace(replyText, seg.start, seg.end);
+      const cleanQuote = replyText.slice(cleanRange.start, cleanRange.end) || seg.quote;
+      markSegmentMatched(seg.start, seg.end);
+      handledOpenItemIds.add(bestItem.id);
+      possible.push({
+        itemId: bestItem.id,
+        label: bestItem.label,
+        segmentQuote: cleanQuote,
+        quote: cleanQuote,
+        start: cleanRange.start,
+        end: cleanRange.end,
+        matchType: 'suggested',
+        matchReason: 'Suggested match',
+      });
+    }
+  }
+
+  // 5. Add new multi-value Confirmed hits that don't duplicate existing Confirmed items or handled hits
   const MULTI_VALUE_KINDS = new Set(['deliverable', 'feature', 'constraint', 'platform', 'format']);
   for (const hit of confirmedHits) {
-    const hitKey = `${hit.kind}:${hit.start}`;
-    if (usedConfirmedHitKeys.has(hitKey) || !MULTI_VALUE_KINDS.has(hit.kind)) continue;
+    const hKey = hitKeyOf(hit);
+    if (matchedHitKeySet.has(hKey) || conflictedHitKeys.has(hKey) || !MULTI_VALUE_KINDS.has(hit.kind)) {
+      continue;
+    }
     const alreadyExists = items.some(
       (i) =>
         i.status === 'confirmed' &&
@@ -434,6 +951,7 @@ export function previewMerge(state, reply, dictionary = null) {
       itemId: `reply:${replyId}:${hit.kind}:${hit.start}`,
       isNewMultiValue: true,
       kind: hit.kind,
+      decisionKey: hit.decisionKey || null,
       label: hit.label,
       priority: hit.priority,
       previousStatus: null,
@@ -446,6 +964,9 @@ export function previewMerge(state, reply, dictionary = null) {
 
   // Also capture any vague hits that didn't match an open point so segments aren't falsely marked unmatched
   for (const u of unclearHits) {
+    markSegmentMatched(u.start, u.end);
+  }
+  for (const u of syntheticUnclear) {
     markSegmentMatched(u.start, u.end);
   }
   for (const c of confirmedHits) {
@@ -466,6 +987,8 @@ export function previewMerge(state, reply, dictionary = null) {
     replyText,
     receivedOn,
     alreadyMerged: false,
+    isQuestionList: false,
+    error: '',
     segments,
     changes,
     vagueNoChange,
@@ -483,7 +1006,7 @@ export function previewMerge(state, reply, dictionary = null) {
  * Pure merge applier: returns a new state without mutating `state` or `preview`.
  */
 export function applyMerge(state, preview, decisions = {}, dictionary = null) {
-  if (!state || !preview || preview.alreadyMerged) {
+  if (!state || !preview || preview.alreadyMerged || preview.isQuestionList) {
     return state;
   }
 
@@ -505,11 +1028,13 @@ export function applyMerge(state, preview, decisions = {}, dictionary = null) {
   for (const seg of preview.unmatched) {
     const choice = manualAssignments[seg.segmentIndex];
     if (choice && choice.action === 'assign' && choice.itemId) {
-      const hasVague = replyUnclearItems.some((u) => u.start >= seg.start && u.end <= seg.end);
+      const hasVague =
+        isUncertainText(seg.quote) ||
+        replyUnclearItems.some((u) => u.start >= seg.start && u.end <= seg.end);
       const hasSpecific = replyConfirmedItems.some((c) => c.start >= seg.start && c.end <= seg.end);
       manualByItemId.set(choice.itemId, {
         segment: seg,
-        isVagueOnly: hasVague && !hasSpecific,
+        isVagueOnly: (hasVague || isUncertainText(seg.quote)) && !hasSpecific,
       });
     }
   }
@@ -535,7 +1060,9 @@ export function applyMerge(state, preview, decisions = {}, dictionary = null) {
         ];
         return {
           ...item,
-          quote: item.source === 'request' ? item.quote : conflict.proposed.quote,
+          quote: conflict.proposed.quote,
+          start: null,
+          end: null,
           resolved: conflict.proposed.resolved || item.resolved,
           evidence: dedupeEvidence(item.evidence, [proposedEvidence]),
           conflict: null,
@@ -639,6 +1166,7 @@ export function applyMerge(state, preview, decisions = {}, dictionary = null) {
       return {
         ...item,
         status: 'unclear',
+        quote: item.quote ?? vague.quote,
         previousStatus: item.previousStatus || (item.status === 'missing' ? 'missing' : item.previousStatus),
         evidence: dedupeEvidence(item.evidence, [ev]),
       };
@@ -654,6 +1182,7 @@ export function applyMerge(state, preview, decisions = {}, dictionary = null) {
     addedItems.push({
       id: change.itemId,
       kind: change.kind,
+      decisionKey: change.decisionKey || null,
       status: 'confirmed',
       label: change.label,
       quote: change.quote,
@@ -742,7 +1271,9 @@ export function resolveItemConflict(state, itemId, choice) {
       ];
       return {
         ...item,
-        quote: item.source === 'request' ? item.quote : conflict.proposed.quote,
+        quote: conflict.proposed.quote,
+        start: null,
+        end: null,
         resolved: conflict.proposed.resolved || item.resolved,
         evidence: dedupeEvidence(item.evidence, [proposedEvidence]),
         conflict: null,

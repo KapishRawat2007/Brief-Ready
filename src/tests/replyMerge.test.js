@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SAMPLES } from '../data/samples.js';
 import { analyzeRequest } from '../engine/analyze.js';
 import { addCustomQuestion, emptyDictionary } from '../engine/dictionary.js';
 import { applyMerge, previewMerge, replayReplies, resolveItemConflict } from '../engine/replyMerge.js';
@@ -224,5 +225,185 @@ describe('Reply merging (RM-1 to RM-13)', () => {
     expect(over10k).toHaveLength(10001);
     const pOver = previewMerge(base, { text: over10k, receivedOn: REF_DATE });
     expect(pOver.summary.answered).toBe(0);
+  });
+
+  it('Other details & Fix A/C: numbered replies confirm paymentGateway, paymentTerms, and support with exact quotes', () => {
+    const detailed = SAMPLES.find((s) => s.id === 'detailed-web');
+    const base = analyzeRequest(detailed.text, { referenceDate: REF_DATE });
+    const replyText = '1. Razorpay 2. 50% advance and 50% on delivery 3. Yes, 3 months of free support';
+    const preview = previewMerge(base, { text: replyText, receivedOn: REF_DATE });
+
+    expect(preview.isQuestionList).toBe(false);
+    expect(preview.changes).toHaveLength(3);
+    expect(preview.unmatched).toHaveLength(0);
+
+    const merged = applyMerge(base, preview, { mergedAt: '2026-12-10T12:00:00Z' });
+    const gw = merged.items.find((i) => i.id === 'miss:paymentGateway');
+    const terms = merged.items.find((i) => i.id === 'miss:paymentTerms');
+    const sup = merged.items.find((i) => i.id === 'miss:support');
+
+    expect(gw.status).toBe('confirmed');
+    expect(gw.evidence[0].quote).toBe('Razorpay');
+    expect(replyText.slice(gw.evidence[0].start, gw.evidence[0].end)).toBe('Razorpay');
+
+    expect(terms.status).toBe('confirmed');
+    expect(terms.evidence[0].quote).toBe('50% advance and 50% on delivery');
+    expect(replyText.slice(terms.evidence[0].start, terms.evidence[0].end)).toBe(
+      '50% advance and 50% on delivery',
+    );
+
+    expect(sup.status).toBe('confirmed');
+    expect(sup.evidence[0].quote).toBe('Yes, 3 months of free support');
+    expect(replyText.slice(sup.evidence[0].start, sup.evidence[0].end)).toBe(
+      'Yes, 3 months of free support',
+    );
+  });
+
+  it('Other details prose: confirms Stripe, milestone split 30/40/30, and No support needed', () => {
+    const detailed = SAMPLES.find((s) => s.id === 'detailed-web');
+    const base = analyzeRequest(detailed.text, { referenceDate: REF_DATE });
+    const replyText =
+      'We will use Stripe. Payment in three milestones: 30/40/30. No support needed after launch.';
+    const preview = previewMerge(base, { text: replyText, receivedOn: REF_DATE });
+
+    expect(preview.changes).toHaveLength(3);
+    const merged = applyMerge(base, preview, { mergedAt: '2026-12-10T12:00:00Z' });
+    expect(merged.items.find((i) => i.id === 'miss:paymentGateway').status).toBe('confirmed');
+    expect(merged.items.find((i) => i.id === 'miss:paymentGateway').evidence[0].quote).toBe('Stripe');
+    expect(merged.items.find((i) => i.id === 'miss:paymentTerms').status).toBe('confirmed');
+    expect(merged.items.find((i) => i.id === 'miss:paymentTerms').evidence[0].quote).toBe(
+      'Payment in three milestones: 30/40/30',
+    );
+    expect(merged.items.find((i) => i.id === 'miss:support').status).toBe('confirmed');
+    expect(merged.items.find((i) => i.id === 'miss:support').evidence[0].quote).toBe(
+      'No support needed after launch',
+    );
+  });
+
+  it('Other details uncertainty: "Not sure yet, will let you know" confirms none, "Maybe support, we will decide later" stays Unclear', () => {
+    const detailed = SAMPLES.find((s) => s.id === 'detailed-web');
+    const base = analyzeRequest(detailed.text, { referenceDate: REF_DATE });
+
+    const pNone = previewMerge(base, { text: 'Not sure yet, will let you know', receivedOn: REF_DATE });
+    expect(pNone.changes).toHaveLength(0);
+    expect(pNone.summary.answered).toBe(0);
+
+    const pMaybe = previewMerge(base, {
+      text: 'Maybe support, we will decide later',
+      receivedOn: REF_DATE,
+    });
+    expect(pMaybe.changes).toHaveLength(0);
+    expect(pMaybe.vagueNoChange.some((v) => v.itemId === 'miss:support')).toBe(true);
+    const mergedMaybe = applyMerge(base, pMaybe, { mergedAt: '2026-12-10T12:00:00Z' });
+    expect(mergedMaybe.items.find((i) => i.id === 'miss:support').status).toBe('unclear');
+  });
+
+  it('Short single answer "Razorpay." confirms only question 1 and keeps others missing; same reply twice changes nothing', () => {
+    const detailed = SAMPLES.find((s) => s.id === 'detailed-web');
+    const base = analyzeRequest(detailed.text, { referenceDate: REF_DATE });
+
+    const pOne = previewMerge(base, { text: 'Razorpay.', receivedOn: REF_DATE });
+    expect(pOne.changes).toHaveLength(1);
+    expect(pOne.unmatched).toHaveLength(0);
+
+    const mergedOnce = applyMerge(base, pOne, { mergedAt: '2026-12-10T12:00:00Z' });
+    expect(mergedOnce.items.find((i) => i.id === 'miss:paymentGateway').status).toBe('confirmed');
+    expect(mergedOnce.items.find((i) => i.id === 'miss:paymentTerms').status).toBe('missing');
+    expect(mergedOnce.items.find((i) => i.id === 'miss:support').status).toBe('missing');
+
+    const pTwice = previewMerge(mergedOnce, { text: 'Razorpay.', receivedOn: REF_DATE });
+    expect(pTwice.alreadyMerged).toBe(true);
+    expect(applyMerge(mergedOnce, pTwice, {})).toEqual(mergedOnce);
+  });
+
+  it('Fix C & conflicts: rejects pasted question list safely, allows real replies with ?, and flags different gateway conflict', () => {
+    const detailed = SAMPLES.find((s) => s.id === 'detailed-web');
+    const base = analyzeRequest(detailed.text, { referenceDate: REF_DATE });
+
+    // Pasted question list is rejected with friendly message and changes nothing
+    const pQuestionList = previewMerge(base, { text: base.questions, receivedOn: REF_DATE });
+    expect(pQuestionList.isQuestionList).toBe(true);
+    expect(pQuestionList.error).toBe(
+      "This looks like the list of questions, not the client's answers. Paste the client's reply instead.",
+    );
+    expect(pQuestionList.changes).toHaveLength(0);
+    expect(applyMerge(base, pQuestionList, {})).toEqual(base);
+
+    // Real reply containing a question mark is NOT blocked
+    const pRealWithQuestionMark = previewMerge(base, {
+      text: 'Razorpay. Does 50% advance work for you? Yes, 3 months support.',
+      receivedOn: REF_DATE,
+    });
+    expect(pRealWithQuestionMark.isQuestionList).toBe(false);
+    expect(pRealWithQuestionMark.changes).toHaveLength(3);
+
+    // Different gateway against already Confirmed gateway produces conflict
+    const mergedRazorpay = applyMerge(
+      base,
+      previewMerge(base, { text: 'Razorpay.', receivedOn: REF_DATE }),
+      { mergedAt: '2026-12-10T12:00:00Z' },
+    );
+    const pConflict = previewMerge(mergedRazorpay, { text: 'Use Stripe instead.', receivedOn: REF_DATE });
+    expect(pConflict.conflicts).toHaveLength(1);
+    expect(pConflict.conflicts[0].earlier.quote).toBe('Razorpay');
+    expect(pConflict.conflicts[0].proposed.quote).toBe('Stripe');
+
+    const resolved = applyMerge(mergedRazorpay, pConflict, {
+      conflictChoices: { [pConflict.conflicts[0].itemId]: 'use_reply' },
+    });
+    const resolvedGw = resolved.items.find((i) => i.id === 'miss:paymentGateway');
+    expect(resolvedGw.quote).toBe('Stripe');
+    expect(resolvedGw.supersededEvidence[0].quote).toBe('Razorpay');
+  });
+
+  it('Fallback overlap suggests non-extractor question matches without auto-confirming', () => {
+    let dict = addCustomQuestion(
+      emptyDictionary(),
+      { question: 'Which typography palette should we apply?', triggerKeywords: 'fonts', priority: 3 },
+      { id: 'cq-typo', nowISO: '2026-12-10T00:00:00Z' },
+    ).dictionary;
+    const base = analyzeRequest('Build a website with fonts', { referenceDate: REF_DATE, dictionary: dict });
+    const p = previewMerge(base, { text: 'Follow bold Swiss typography palette.', receivedOn: REF_DATE }, dict);
+    const sugg = p.possible.find((x) => x.itemId === 'dict:cq-typo');
+    expect(sugg).toBeTruthy();
+    expect(sugg.matchReason).toBe('Suggested match');
+    expect(p.changes).toHaveLength(0);
+  });
+
+  it('Reproduces Bug 1 & Bug 2: 30/40/30 does not mark open deadline as Unclear, two-step merge confirms all 3, and brief includes support', () => {
+    const openReq = analyzeRequest(
+      'Build a modern React website with contact form and booking system. Client provides content.',
+      { referenceDate: REF_DATE },
+    );
+    const replyB =
+      'We will use Stripe. Payment in three milestones: 30/40/30. No support needed after launch.';
+    const pOpen = previewMerge(openReq, { text: replyB, receivedOn: REF_DATE });
+
+    expect(pOpen.changes).toHaveLength(3);
+    expect(pOpen.vagueNoChange.some((v) => v.itemId === 'miss:deadline')).toBe(false);
+
+    const mergedOpen = applyMerge(openReq, pOpen, { mergedAt: '2026-12-10T12:00:00Z' });
+    expect(mergedOpen.items.find((i) => i.id === 'miss:deadline').status).toBe('missing');
+
+    // Two-step merge on detailed-web + brief includes all 3 confirmed reply answers including support
+    const detailed = SAMPLES.find((s) => s.id === 'detailed-web');
+    const base = analyzeRequest(detailed.text, { referenceDate: REF_DATE });
+    const step1 = applyMerge(base, previewMerge(base, { text: 'Razorpay.', receivedOn: REF_DATE }), {
+      mergedAt: '2026-12-10T12:00:00Z',
+    });
+    const step2 = applyMerge(
+      step1,
+      previewMerge(step1, {
+        text: '50% advance and 50% on delivery. Yes, 3 months of free support.',
+        receivedOn: REF_DATE,
+      }),
+      { mergedAt: '2026-12-10T12:05:00Z' },
+    );
+
+    expect(step2.meta.counts.confirmed).toBe(19);
+    expect(step2.meta.counts.missing).toBe(0);
+    expect(step2.brief).toContain('Razorpay (Client reply)');
+    expect(step2.brief).toContain('50% advance and 50% on delivery (Client reply)');
+    expect(step2.brief).toContain('Yes, 3 months of free support (Client reply)');
   });
 });

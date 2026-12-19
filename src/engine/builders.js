@@ -94,6 +94,24 @@ export function buildBrief(items, referenceDate = null) {
     ),
   );
 
+  const otherReplyEntries = Array.from(
+    new Set(
+      items
+        .filter(
+          (item) =>
+            item.status === 'confirmed' &&
+            item.kind === 'other' &&
+            item.quote &&
+            (item.decisionKey === 'support' ||
+              (Array.isArray(item.evidence) && item.evidence.length > 0)),
+        )
+        .map((item) => {
+          const isFromReply = Array.isArray(item.evidence) && item.evidence.length > 0;
+          return isFromReply ? `${item.quote} (Client reply)` : item.quote;
+        }),
+    ),
+  );
+
   const lines = [
     `Project: ${projectLine}`,
     `Deliverables: ${formatLineOrPlaceholder(items, ['deliverable', 'pages'])}`,
@@ -103,6 +121,9 @@ export function buildBrief(items, referenceDate = null) {
     `Budget: ${formatLineOrPlaceholder(items, ['budget'])}`,
     `Responsibilities and content: ${formatLineOrPlaceholder(items, ['responsibility', 'content'])}`,
     `Definition of done: ${formatLineOrPlaceholder(items, ['done'])}`,
+    ...(otherReplyEntries.length > 0
+      ? [`Support and other details: ${otherReplyEntries.join(', ')}`]
+      : []),
     `Needs clarification: ${unclearQuotes.length > 0 ? unclearQuotes.join(', ') : 'None flagged'}`,
     '',
     BRIEF_FOOTER,

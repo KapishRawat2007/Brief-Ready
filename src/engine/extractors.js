@@ -56,6 +56,14 @@ const EXTRACTOR_RULES = [
     priority: 1,
     regex: /\b(?:contact form|signup form|sign-up form|registration form|booking form|lead form|multi-step form|user login|login|authentication|sign up|signup|payment gateway|payment integration|payments|checkout|shopping cart|cart|admin panel|admin dashboard|dashboard|search bar|search functionality|search|gallery|photo gallery|portfolio gallery|newsletter signup|live chat|chatbot|google maps|analytics|notifications|file upload|booking system|appointment booking|dark mode|blog)\b/i,
   },
+  // Named payment and booking/e-commerce gateways (more specific vague "like <Brand>" rules win overlap checks)
+  {
+    kind: 'feature',
+    decisionKey: 'paymentGateway',
+    label: 'Payment / third-party integration',
+    priority: 2,
+    regex: /\b(?:Razorpay|Stripe|PayPal|PayU|Paytm|Cashfree|UPI|Calendly|Cal\.com|WooCommerce|Braintree|Authorize\.Net|Instamojo|PhonePe|Google Pay|GPay|Apple Pay|Mollie|Klarna|Adyen|Acuity)\b/i,
+  },
 
   // Explicit constraints: "must ..." / "should ..." (excluding purely vague phrases)
   {

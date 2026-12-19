@@ -150,7 +150,7 @@ export default function MergePreview({
           ) : (
             <>
               {!hasAnyDelta && (
-                <EmptyState message="No questions were answered by this reply." />
+                <EmptyState message="No answers could be matched" />
               )}
 
               {preview.changes.length > 0 && (
@@ -159,7 +159,14 @@ export default function MergePreview({
                   <ul className="merge-list">
                     {preview.changes.map((c) => (
                       <li key={c.itemId} className="merge-item merge-item-confirmed">
-                        <strong>{c.label}</strong>
+                        <div className="merge-item-heading">
+                          <strong>{c.label}</strong>
+                          {c.matchedByNumber && (
+                            <span className="merge-match-pill">
+                              Matched by number (#{c.matchedByNumber})
+                            </span>
+                          )}
+                        </div>
                         <blockquote className="item-quote">&ldquo;{c.quote}&rdquo;</blockquote>
                         {c.resolved && <DateChip resolved={c.resolved} />}
                       </li>
@@ -174,7 +181,16 @@ export default function MergePreview({
                   <ul className="merge-list">
                     {preview.vagueNoChange.map((v) => (
                       <li key={v.itemId} className="merge-item merge-item-unclear">
-                        <strong>{v.label}</strong> (stays Unclear)
+                        <div className="merge-item-heading">
+                          <span>
+                            <strong>{v.label}</strong> (stays Unclear)
+                          </span>
+                          {v.matchedByNumber && (
+                            <span className="merge-match-pill">
+                              Matched by number (#{v.matchedByNumber})
+                            </span>
+                          )}
+                        </div>
                         <blockquote className="item-quote">&ldquo;{v.quote}&rdquo;</blockquote>
                       </li>
                     ))}
@@ -233,6 +249,9 @@ export default function MergePreview({
                           />
                           <span>
                             <strong>{poss.label}:</strong> &ldquo;{poss.segmentQuote}&rdquo;
+                            {poss.matchReason && (
+                              <span className="merge-match-pill">{poss.matchReason}</span>
+                            )}
                           </span>
                         </label>
                       </li>

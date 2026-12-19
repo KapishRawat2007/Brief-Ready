@@ -152,6 +152,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
   const [replyDraft, setReplyDraft] = useState(initialState.replyDraft);
   const [replyReceivedOn, setReplyReceivedOn] = useState(initialState.replyReceivedOn);
   const [replyError, setReplyError] = useState('');
+  const [replyException, setReplyException] = useState(false);
   const [activeMergePreview, setActiveMergePreview] = useState(null);
   const [pendingMergeAccept, setPendingMergeAccept] = useState(null);
   const [replayWarnings, setReplayWarnings] = useState([]);
@@ -402,6 +403,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
       setReplyDraft('');
       setReplyReceivedOn(getTodayLocalISO());
       setReplyError('');
+      setReplyException(false);
       setActiveMergePreview(null);
       setPendingMergeAccept(null);
       setReplayWarnings([]);
@@ -473,31 +475,54 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
     runBusy(() => {
       if (!analysis) return;
       if (!replyDraft.trim()) {
+        setReplyException(false);
         setReplyError('Paste the client\'s reply to begin.');
         return;
       }
       if (replyDraft.length > MAX_REQUEST_LENGTH) {
+        setReplyException(false);
         setReplyError('Reply is too long (max 10,000 characters). Paste one reply at a time.');
         return;
       }
       setReplyError('');
-      const preview = previewMerge(
-        analysis,
-        { text: replyDraft, receivedOn: replyReceivedOn },
-        dictionary,
-      );
-      setActiveMergePreview(preview);
+      setReplyException(false);
+      try {
+        const preview = previewMerge(
+          analysis,
+          { text: replyDraft, receivedOn: replyReceivedOn },
+          dictionary,
+        );
+        if (preview.isQuestionList) {
+          setReplyError(preview.error);
+          return;
+        }
+        setActiveMergePreview(preview);
+      } catch (err) {
+        console.error('Reply preview failed:', err);
+        setReplyException(true);
+        setReplyError('Something went wrong while matching this reply. Reset to clear and try again.');
+      }
     });
   }
 
   function commitMerge(preview, decisions, keepManualEdits = false) {
     if (!analysis || !preview) return;
-    const mergedState = applyMerge(
-      analysis,
-      preview,
-      { ...decisions, mergedAt: new Date().toISOString() },
-      dictionary,
-    );
+    let mergedState;
+    try {
+      mergedState = applyMerge(
+        analysis,
+        preview,
+        { ...decisions, mergedAt: new Date().toISOString() },
+        dictionary,
+      );
+    } catch (err) {
+      console.error('Reply merge failed:', err);
+      setActiveMergePreview(null);
+      setPendingMergeAccept(null);
+      setReplyException(true);
+      setReplyError('Something went wrong while applying this reply merge. Reset to clear and try again.');
+      return;
+    }
 
     const nextEdits = keepManualEdits
       ? edits
@@ -521,6 +546,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
     setEdits(nextEdits);
     setReplyDraft('');
     setReplyError('');
+    setReplyException(false);
     setActiveMergePreview(null);
     setPendingMergeAccept(null);
     setNewlyConfirmedIds(justConfirmed);
@@ -647,7 +673,11 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
     ? analysis.items.find((item) => item.status === 'confirmed' && item.kind === 'deliverable')?.quote || ''
     : '';
 
-  const exportTitle = text.trim().replace(/\s+/g, ' ').slice(0, 50);
+  const activeHistoryEntry = activeEntryId
+    ? historyEntries.find((entry) => entry.id === activeEntryId) || null
+    : null;
+
+  const exportTitle = activeHistoryEntry?.title || text.trim().replace(/\s+/g, ' ').slice(0, 50);
 
   const exportContent = {
     brief: edits.brief,
@@ -1033,19 +1063,23 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
                         replyText={replyDraft}
                         replyReceivedOn={replyReceivedOn}
                         replyError={replyError}
+                        replyException={replyException}
                         mergedReplies={analysis.replies || []}
                         highlightedItem={highlightedItem}
                         busy={busy}
                         onReplyTextChange={(val) => {
                           setReplyDraft(val);
                           if (replyError) setReplyError('');
+                          if (replyException) setReplyException(false);
                         }}
                         onReplyDateChange={setReplyReceivedOn}
                         onPreviewMerge={handlePreviewMerge}
                         onClearReply={() => {
                           setReplyDraft('');
                           setReplyError('');
+                          setReplyException(false);
                         }}
+                        onReset={handleReset}
                       />
                     )}
                   </div>
@@ -1063,7 +1097,13 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
         activeEntryId={activeEntryId}
         busy={busy}
         onOpenEntry={(entry) => runBusy(() => handleOpenEntryRequest(entry))}
-        onRenameEntry={(id, title) => runBusy(() => renameHistoryEntry(id, title))}
+        onRenameEntry={(id, title) => {
+          let result;
+          runBusy(() => {
+            result = renameHistoryEntry(id, title);
+          });
+          return result;
+        }}
         onDuplicateEntry={(id) => runBusy(() => duplicateHistoryEntry(id))}
         onDeleteEntry={(id) => runBusy(() => deleteHistoryEntry(id))}
         onClearAll={() => runBusy(() => clearHistory())}

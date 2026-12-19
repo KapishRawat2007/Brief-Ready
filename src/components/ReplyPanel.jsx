@@ -24,6 +24,7 @@ export default function ReplyPanel({
   replyText,
   replyReceivedOn,
   replyError,
+  replyException = false,
   mergedReplies = [],
   highlightedItem,
   busy = false,
@@ -31,6 +32,7 @@ export default function ReplyPanel({
   onReplyDateChange,
   onPreviewMerge,
   onClearReply,
+  onReset,
 }) {
   const length = replyText.length;
   const isWarning = length >= WARNING_REQUEST_LENGTH && length < MAX_REQUEST_LENGTH;
@@ -71,10 +73,19 @@ export default function ReplyPanel({
           />
 
           {replyError && (
-            <p id="reply-error-message" className="error-message" role="alert">
+            <div id="reply-error-message" className="error-message" role="alert">
               <CrossIcon size={15} className="notice-inline-icon" />
               <span>{replyError}</span>
-            </p>
+              {replyException && onReset && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={onReset}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           )}
 
           <div className="form-footer-row">

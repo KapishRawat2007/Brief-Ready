@@ -22,6 +22,11 @@ export function useHistory(storageApi = defaultStorage) {
   const [activeEntryId, setActiveEntryId] = useState(null);
   const debounceRef = useRef(null);
 
+  const entriesRef = useRef(entries);
+  useEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
+
   useEffect(() => {
     return () => {
       if (debounceRef.current) {
@@ -35,12 +40,13 @@ export function useHistory(storageApi = defaultStorage) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
+    entriesRef.current = nextEntries;
     storageApi.write(STORAGE_KEYS.history, nextEntries);
   }
 
   function saveAnalysis(payload) {
     const nowISO = new Date().toISOString();
-    const { entries: nextEntries, entry } = upsertEntry(entries, payload, {
+    const { entries: nextEntries, entry } = upsertEntry(entriesRef.current, payload, {
       activeId: activeEntryId,
       nowISO,
       makeId: createEntryId,
@@ -54,17 +60,22 @@ export function useHistory(storageApi = defaultStorage) {
   function syncActiveEntry(id, patch) {
     if (!id) return;
     const nowISO = new Date().toISOString();
-    setEntries((prev) => {
-      const nextEntries = updateEntryById(prev, id, patch, nowISO);
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
-      debounceRef.current = setTimeout(() => {
-        storageApi.write(STORAGE_KEYS.history, nextEntries);
-        debounceRef.current = null;
-      }, 500);
-      return nextEntries;
-    });
+    const nextEntries = updateEntryById(entriesRef.current, id, patch, nowISO);
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
+
+    if (patch && (patch.replies !== undefined || patch.counts !== undefined)) {
+      persistImmediate(nextEntries);
+      return;
+    }
+
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+    }
+    debounceRef.current = setTimeout(() => {
+      storageApi.write(STORAGE_KEYS.history, entriesRef.current);
+      debounceRef.current = null;
+    }, 500);
   }
 
   function rename(id, nextTitle) {

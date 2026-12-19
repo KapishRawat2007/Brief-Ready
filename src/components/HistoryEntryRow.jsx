@@ -31,15 +31,62 @@ export default function HistoryEntryRow({
   const [isRenaming, setIsRenaming] = useState(false);
   const [titleDraft, setTitleDraft] = useState(entry.title);
   const [renameError, setRenameError] = useState('');
+  const [isSavingRename, setIsSavingRename] = useState(false);
+  const [justRenamed, setJustRenamed] = useState(false);
+  const [renamedAnnouncement, setRenamedAnnouncement] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const leaveTimerRef = useRef(null);
+  const renamedTimerRef = useRef(null);
+  const savingRenameRef = useRef(false);
+  const renameFormRef = useRef(null);
+  const renameButtonRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+      if (renamedTimerRef.current) clearTimeout(renamedTimerRef.current);
     };
   }, []);
+
+  function restoreRenameFocus() {
+    const run = () => {
+      renameButtonRef.current?.focus();
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(run);
+    } else {
+      setTimeout(run, 0);
+    }
+  }
+
+  function cancelRename({ restoreFocus = true } = {}) {
+    setIsRenaming(false);
+    setRenameError('');
+    setTitleDraft(entry.title);
+    savingRenameRef.current = false;
+    setIsSavingRename(false);
+    if (restoreFocus) {
+      restoreRenameFocus();
+    }
+  }
+
+  useEffect(() => {
+    if (!isRenaming) return undefined;
+    function handlePointerDownOutside(event) {
+      if (renameFormRef.current && !renameFormRef.current.contains(event.target)) {
+        setIsRenaming(false);
+        setRenameError('');
+        setTitleDraft(entry.title);
+        savingRenameRef.current = false;
+        setIsSavingRename(false);
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
+    };
+  }, [isRenaming, entry.title]);
 
   const counts = entry.counts || { confirmed: 0, unclear: 0, missing: 0 };
   const replyCount = Array.isArray(entry.replies) ? entry.replies.length : 0;
@@ -47,18 +94,49 @@ export default function HistoryEntryRow({
   function startRename() {
     setTitleDraft(entry.title);
     setRenameError('');
+    setRenamedAnnouncement('');
     setConfirmingDelete(false);
+    savingRenameRef.current = false;
+    setIsSavingRename(false);
     setIsRenaming(true);
   }
 
   function submitRename() {
-    const res = onRename(entry.id, titleDraft);
-    if (!res.ok) {
-      setRenameError(res.error);
+    if (savingRenameRef.current || busy || isLeaving) return;
+    const trimmed = titleDraft.trim();
+    if (!trimmed) {
+      setRenameError('Title cannot be empty.');
       return;
     }
+    if (trimmed === entry.title) {
+      cancelRename({ restoreFocus: true });
+      return;
+    }
+
+    savingRenameRef.current = true;
+    setIsSavingRename(true);
+    let res;
+    try {
+      res = onRename(entry.id, trimmed);
+    } finally {
+      savingRenameRef.current = false;
+      setIsSavingRename(false);
+    }
+
+    if (!res || !res.ok) {
+      setRenameError(res?.error || 'Could not rename this request.');
+      return;
+    }
+
     setRenameError('');
     setIsRenaming(false);
+    setRenamedAnnouncement('Renamed');
+    setJustRenamed(true);
+    if (renamedTimerRef.current) clearTimeout(renamedTimerRef.current);
+    renamedTimerRef.current = setTimeout(() => {
+      setJustRenamed(false);
+    }, 1500);
+    restoreRenameFocus();
   }
 
   function handleRenameKeyDown(event) {
@@ -68,16 +146,17 @@ export default function HistoryEntryRow({
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      setIsRenaming(false);
-      setRenameError('');
+      cancelRename({ restoreFocus: true });
     }
   }
 
   return (
-    <li className={`history-row list-row-enter ${isActive ? 'history-row-active' : ''} ${isLeaving ? 'list-row-leaving' : ''}`}>
+    <li
+      className={`history-row list-row-enter ${isActive ? 'history-row-active' : ''} ${justRenamed ? 'history-row-renamed' : ''} ${isLeaving ? 'list-row-leaving' : ''}`}
+    >
       <div className="history-row-main">
         {isRenaming ? (
-          <div className="history-rename-form">
+          <div ref={renameFormRef} className="history-rename-form">
             <label htmlFor={`rename-${entry.id}`} className="visually-hidden">
               Rename history entry
             </label>
@@ -98,7 +177,8 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-primary btn-small"
-                disabled={busy || isLeaving}
+                disabled={busy || isLeaving || isSavingRename}
+                aria-busy={isSavingRename}
                 onClick={submitRename}
               >
                 Save
@@ -106,11 +186,8 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-secondary btn-small"
-                disabled={isLeaving}
-                onClick={() => {
-                  setIsRenaming(false);
-                  setRenameError('');
-                }}
+                disabled={isLeaving || isSavingRename}
+                onClick={() => cancelRename({ restoreFocus: true })}
               >
                 Cancel
               </button>
@@ -127,7 +204,15 @@ export default function HistoryEntryRow({
             <div className="history-title-line">
               <strong className="history-title">{entry.title}</strong>
               {isActive && <span className="history-active-pill">Current</span>}
+              {justRenamed && (
+                <span className="history-renamed-pill" aria-hidden="true">
+                  Renamed
+                </span>
+              )}
             </div>
+            <span className="visually-hidden" aria-live="polite">
+              {renamedAnnouncement}
+            </span>
             <p className="history-meta">
               Updated {formatTimestamp(entry.updatedAt)} · Confirmed {counts.confirmed} · Unclear{' '}
               {counts.unclear} · Missing {counts.missing} · Replies merged: {replyCount}
@@ -190,6 +275,7 @@ export default function HistoryEntryRow({
                 Open
               </button>
               <button
+                ref={renameButtonRef}
                 type="button"
                 className="btn btn-secondary btn-small fx-ripple"
                 disabled={busy || isLeaving}

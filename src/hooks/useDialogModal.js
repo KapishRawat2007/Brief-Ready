@@ -23,10 +23,18 @@ export function useDialogModal(dialogRef, isOpen, fallbackSelector = '') {
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return undefined;
+    if (!dialog) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        const opener = openerRef.current;
+        openerRef.current = null;
+        restoreFocus(opener, fallbackSelector);
+      }
+      return undefined;
+    }
 
-    if (isOpen && !wasOpenRef.current) {
-      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+    if (isOpen && (!wasOpenRef.current || !dialog.open)) {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement && !wasOpenRef.current) {
         openerRef.current = document.activeElement;
       }
       if (!dialog.open) {
