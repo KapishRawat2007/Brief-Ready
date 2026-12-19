@@ -52,6 +52,10 @@ export default function MergePreview({
     (m) => m && m.action === 'assign' && m.itemId,
   ).length;
   const answeredCount = preview.summary.answered + confirmedPossibleIds.length + manualConfirmedCount;
+  const progressPct =
+    preview.summary.total > 0
+      ? Math.min(100, Math.round((answeredCount / preview.summary.total) * 100))
+      : 0;
 
   const hasAnyDelta =
     preview.changes.length > 0 ||
@@ -136,6 +140,17 @@ export default function MergePreview({
             <CrossIcon />
             <span>Close</span>
           </button>
+        </div>
+
+        <div
+          className="merge-progress-track"
+          role="progressbar"
+          aria-label="Questions answered by this reply"
+          aria-valuenow={answeredCount}
+          aria-valuemin={0}
+          aria-valuemax={preview.summary.total}
+        >
+          <div className="merge-progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
 
         <div className="dialog-body fx-scrollbars">

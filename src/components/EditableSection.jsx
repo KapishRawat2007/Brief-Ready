@@ -11,6 +11,7 @@ export default function EditableSection({
   onChange,
   copyLabel = 'Copy',
   emptyMessage = '',
+  animateReveal = true,
   rows = 6,
 }) {
   const textareaRef = useRef(null);
@@ -33,10 +34,14 @@ export default function EditableSection({
     }
   }, [value]);
 
+  const revealClasses = animateReveal
+    ? `fx-reveal ${isRevealed ? 'is-revealed' : ''}`
+    : '';
+
   return (
     <section
       ref={setSectionRefs}
-      className={`editable-section fx-spotlight fx-reveal ${isRevealed ? 'is-revealed' : ''}`}
+      className={`editable-section fx-spotlight ${revealClasses}`}
       aria-labelledby={`${id}-heading`}
     >
       <div className="editable-header">

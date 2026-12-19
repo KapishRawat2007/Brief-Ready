@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import EmptyState from './EmptyState.jsx';
 
 export default function DictionaryList({
   items,
@@ -11,9 +12,17 @@ export default function DictionaryList({
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
+  const [leavingId, setLeavingId] = useState(null);
+  const leaveTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+    };
+  }, []);
 
   if (!items || items.length === 0) {
-    return <p className="empty-state-message">{emptyText}</p>;
+    return <EmptyState message={emptyText} />;
   }
 
   function startEdit(item) {
@@ -35,7 +44,7 @@ export default function DictionaryList({
   return (
     <ul className="dict-list">
       {items.map((item) => (
-        <li key={item.id} className="dict-item-row">
+        <li key={item.id} className={`dict-item-row list-row-enter ${leavingId === item.id ? 'list-row-leaving' : ''}`}>
           {editingId === item.id ? (
             <div className="dict-edit-inline">
               <label htmlFor={`dict-edit-${item.id}`} className="visually-hidden">
@@ -103,7 +112,19 @@ export default function DictionaryList({
                   className="btn btn-secondary btn-small fx-ripple"
                   onClick={(e) => {
                     triggerButtonRipple(e);
-                    onDelete(listKey, item.id);
+                    const reduced =
+                      typeof window !== 'undefined' &&
+                      window.matchMedia &&
+                      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    if (reduced) {
+                      onDelete(listKey, item.id);
+                      return;
+                    }
+                    setLeavingId(item.id);
+                    leaveTimerRef.current = setTimeout(() => {
+                      setLeavingId(null);
+                      onDelete(listKey, item.id);
+                    }, 160);
                   }}
                 >
                   Delete

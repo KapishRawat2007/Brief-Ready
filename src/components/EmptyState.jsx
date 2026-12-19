@@ -1,4 +1,4 @@
-import { QuestionIcon, SparkleIcon } from './icons.jsx';
+import { EmptyIllustration, SparkleIcon } from './icons.jsx';
 
 export default function EmptyState({
   variant = 'message',
@@ -47,9 +47,9 @@ export default function EmptyState({
   }
 
   return (
-    <p className="empty-state-message empty-state-with-icon" role="status">
-      <QuestionIcon size={15} className="notice-inline-icon" />
-      <span>{message}</span>
-    </p>
+    <div className="empty-state-box" role="status">
+      <EmptyIllustration size={46} />
+      <p className="empty-state-message">{message}</p>
+    </div>
   );
 }

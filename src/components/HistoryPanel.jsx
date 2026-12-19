@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { HISTORY_MAX_ENTRIES } from '../engine/history.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
+import EmptyState from './EmptyState.jsx';
 import HistoryEntryRow from './HistoryEntryRow.jsx';
 import { CrossIcon } from './icons.jsx';
 
@@ -79,9 +80,7 @@ export default function HistoryPanel({
 
           <div className="dialog-body fx-scrollbars">
             {entries.length === 0 ? (
-              <p className="empty-state-message">
-                No saved requests yet. Each request you analyse is saved here automatically.
-              </p>
+              <EmptyState message="No saved requests yet. Each request you analyse is saved here automatically." />
             ) : (
               <ul className="history-list">
                 {entries.map((entry) => (

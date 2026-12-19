@@ -1,4 +1,4 @@
-import { CheckIcon, CrossIcon, QuestionIcon } from './icons.jsx';
+import { AlertIcon, CheckIcon, QuestionIcon } from './icons.jsx';
 
 function StatusIcon({ status }) {
   if (status === 'confirmed') {
@@ -7,7 +7,7 @@ function StatusIcon({ status }) {
   if (status === 'unclear') {
     return <QuestionIcon className="status-icon" />;
   }
-  return <CrossIcon className="status-icon" />;
+  return <AlertIcon className="status-icon" />;
 }
 
 export default function StatusBadge({ status, isHighlighted = false, interactive = false, onToggle }) {

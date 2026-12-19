@@ -3,7 +3,7 @@ import { MAX_REQUEST_LENGTH, WARNING_REQUEST_LENGTH } from '../engine/utils.js';
 import { triggerButtonRipple } from '../hooks/ripple.js';
 import { useTilt } from '../hooks/useSpotlight.js';
 import EmptyState from './EmptyState.jsx';
-import { CrossIcon } from './icons.jsx';
+import { CrossIcon, SpinnerIcon } from './icons.jsx';
 import ReferenceDate from './ReferenceDate.jsx';
 
 function SampleChip({ sample, disabled = false, onSelect }) {
@@ -31,6 +31,7 @@ export default function RequestInput({
   text,
   referenceDate,
   busy = false,
+  isAnalyzing = false,
   onChange,
   onReferenceDateChange,
   onAnalyze,
@@ -105,16 +106,24 @@ export default function RequestInput({
         </p>
       )}
 
+      {isAnalyzing && (
+        <div className="analysis-skeleton" role="status" aria-label="Analysing request">
+          <div className="skeleton-line skeleton-line-lg" />
+          <div className="skeleton-line skeleton-line-md" />
+        </div>
+      )}
+
       <div className="form-footer-row">
         <div className="button-row">
           <button
             type="submit"
             className="btn btn-primary fx-grad-border fx-ripple"
-            disabled={busy}
-            aria-busy={busy}
+            disabled={busy || isAnalyzing}
+            aria-busy={busy || isAnalyzing}
             onClick={triggerButtonRipple}
           >
-            Analyse
+            {(busy || isAnalyzing) && <SpinnerIcon size={15} />}
+            <span>Analyse</span>
           </button>
           <button
             type="button"

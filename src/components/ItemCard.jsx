@@ -7,6 +7,7 @@ export default function ItemCard({
   item,
   index = 0,
   isHighlighted = false,
+  isNewlyConfirmed = false,
   onToggleHighlight,
   onMarkNotVague,
   onResolveConflict,
@@ -32,7 +33,9 @@ export default function ItemCard({
   return (
     <li
       ref={spotlightRef}
-      className={`item-card fx-spotlight item-status-${item.status} ${isHighlighted ? 'item-card-highlighted' : ''}`}
+      className={`item-card fx-spotlight item-status-${item.status} ${
+        isHighlighted ? 'item-card-highlighted' : ''
+      } ${isNewlyConfirmed ? 'item-card-just-confirmed' : ''}`}
       style={{ '--i': cappedIndex }}
     >
       <div className="item-card-header">

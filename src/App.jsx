@@ -6,7 +6,7 @@ import DictionaryPanel from './components/DictionaryPanel.jsx';
 import EditableSection from './components/EditableSection.jsx';
 import ExportPanel from './components/ExportPanel.jsx';
 import HistoryPanel from './components/HistoryPanel.jsx';
-import { CrossIcon, QuestionIcon, SparkleIcon } from './components/icons.jsx';
+import { BriefLogoIcon, CrossIcon, QuestionIcon, SparkleIcon } from './components/icons.jsx';
 import MergePreview from './components/MergePreview.jsx';
 import NoAssumptionsNotice from './components/NoAssumptionsNotice.jsx';
 import OriginalPane from './components/OriginalPane.jsx';
@@ -54,7 +54,7 @@ function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export default function App() {
+export default function App({ cursorEnabled = true, onToggleCursor = null } = {}) {
   const {
     dictionary,
     stamp: dictionaryStamp,
@@ -165,6 +165,8 @@ export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isDictionaryOpen, setIsDictionaryOpen] = useState(false);
+  const [activeResultTab, setActiveResultTab] = useState('brief');
+  const [newlyConfirmedIds, setNewlyConfirmedIds] = useState([]);
   const [exportSections, setExportSections] = useState({
     brief: true,
     checklist: true,
@@ -177,6 +179,7 @@ export default function App() {
   const [draftRestoredNotice, setDraftRestoredNotice] = useState(initialState.draftRestored);
 
   const transitionTimerRef = useRef(null);
+  const flashTimerRef = useRef(null);
   const inputSpotlightRef = useSpotlight();
   const { theme, toggleTheme } = useTheme();
   const { busy, runBusy } = useBusy();
@@ -208,6 +211,9 @@ export default function App() {
     return () => {
       if (transitionTimerRef.current) {
         clearTimeout(transitionTimerRef.current);
+      }
+      if (flashTimerRef.current) {
+        clearTimeout(flashTimerRef.current);
       }
     };
   }, []);
@@ -395,6 +401,8 @@ export default function App() {
       setReplayWarnings([]);
       setActiveEntryId(null);
       setHighlightedId(null);
+      setNewlyConfirmedIds([]);
+      setActiveResultTab('brief');
       setPendingOverwrite(null);
       setOpenedDictNotice(false);
       setIsExportOpen(false);
@@ -482,12 +490,26 @@ export default function App() {
           dirty: false,
         };
 
+    const prevStatusById = new Map(
+      (analysis.items || []).map((item) => [item.id, item.status]),
+    );
+    const justConfirmed = mergedState.items
+      .filter(
+        (item) => item.status === 'confirmed' && prevStatusById.get(item.id) !== 'confirmed',
+      )
+      .map((item) => item.id);
+
     setAnalysis(mergedState);
     setEdits(nextEdits);
     setReplyDraft('');
     setReplyError('');
     setActiveMergePreview(null);
     setPendingMergeAccept(null);
+    setNewlyConfirmedIds(justConfirmed);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    if (justConfirmed.length > 0) {
+      flashTimerRef.current = setTimeout(() => setNewlyConfirmedIds([]), 2400);
+    }
 
     if (activeEntryId) {
       syncActiveEntry(activeEntryId, {
@@ -617,88 +639,128 @@ export default function App() {
   const visibleStorageStatus = storageStatus !== dismissedStatus ? storageStatus : 'ok';
   const dictionaryChanged = Boolean(analysis && analysisStamp && analysisStamp !== dictionaryStamp);
 
+  const RESULT_TABS = [
+    { id: 'brief', label: 'Brief' },
+    { id: 'checklist', label: 'Checklist' },
+    {
+      id: 'questions',
+      label: 'Questions',
+      badge: analysis?.meta?.questionCount || 0,
+    },
+    {
+      id: 'reply',
+      label: 'Reply',
+      badge: analysis?.replies?.length || 0,
+    },
+  ];
+
+  const activeResultTabIndex = Math.max(
+    0,
+    RESULT_TABS.findIndex((t) => t.id === activeResultTab),
+  );
+
+  function handleResultTabKeyDown(event, index) {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setActiveResultTab(RESULT_TABS[(index + 1) % RESULT_TABS.length].id);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setActiveResultTab(RESULT_TABS[(index - 1 + RESULT_TABS.length) % RESULT_TABS.length].id);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setActiveResultTab(RESULT_TABS[0].id);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setActiveResultTab(RESULT_TABS[RESULT_TABS.length - 1].id);
+    }
+  }
+
   const headerContent = (
-    <>
-      <div className="brand-row">
-        <div className="brand-block">
-          <h1 className="app-title">
-            <SparkleIcon className="brand-sparkle fx-sparkles" size={22} />
-            <span className="gradient-title fx-title-shimmer">
-              <span className="gradient-title-base">BriefReady</span>
-              <span className="gradient-title-glow" aria-hidden="true">
-                BriefReady
-              </span>
+    <div className="brand-row">
+      <div className="brand-block">
+        <h1 className="app-title">
+          <BriefLogoIcon className="brand-logo" size={28} />
+          <span className="gradient-title fx-title-shimmer">
+            <span className="gradient-title-base">BriefReady</span>
+            <span className="gradient-title-glow" aria-hidden="true">
+              BriefReady
             </span>
-          </h1>
-          <p className="app-subtitle">
-            Paste a vague client request. Get a clear, honest brief.
-          </p>
-          <div className="hero-accent-line" aria-hidden="true" />
-        </div>
-        <div className="header-actions">
-          <button
-            type="button"
-            className="btn btn-secondary fx-ripple"
-            onClick={(e) => {
-              triggerButtonRipple(e);
-              setIsHistoryOpen(true);
-            }}
-          >
-            History ({historyEntries.length})
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary fx-ripple"
-            onClick={(e) => {
-              triggerButtonRipple(e);
-              setIsDictionaryOpen(true);
-            }}
-          >
-            Dictionary
-          </button>
-          {view === 'result' && (
-            <>
-              <button
-                type="button"
-                className="btn btn-secondary fx-ripple"
-                onClick={handleEditRequest}
-              >
-                Edit request
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary fx-ripple"
-                disabled={busy}
-                aria-busy={busy}
-                onClick={handleReset}
-              >
-                Reset
-              </button>
-            </>
-          )}
-          <span className="export-trigger-wrap">
+          </span>
+          <SparkleIcon className="brand-sparkle fx-sparkles" size={16} />
+        </h1>
+        <p className="app-subtitle">
+          Paste a vague client request. Get a clear, honest brief.
+        </p>
+        <div className="hero-accent-line" aria-hidden="true" />
+      </div>
+      <div className="header-actions">
+        <button
+          type="button"
+          className="btn btn-secondary fx-ripple"
+          onClick={(e) => {
+            triggerButtonRipple(e);
+            setIsHistoryOpen(true);
+          }}
+        >
+          History ({historyEntries.length})
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary fx-ripple"
+          onClick={(e) => {
+            triggerButtonRipple(e);
+            setIsDictionaryOpen(true);
+          }}
+        >
+          Dictionary
+        </button>
+        {view === 'result' && (
+          <>
             <button
               type="button"
               className="btn btn-secondary fx-ripple"
-              disabled={!analysis}
-              title={!analysis ? 'Nothing to export yet. Analyse a request first.' : 'Open export options'}
-              aria-describedby={!analysis ? 'export-disabled-hint' : undefined}
-              onClick={(e) => {
-                triggerButtonRipple(e);
-                setIsExportOpen(true);
-              }}
+              onClick={handleEditRequest}
             >
-              Export
+              Edit request
             </button>
-            {!analysis && (
-              <span id="export-disabled-hint" className="visually-hidden">
-                Nothing to export yet. Analyse a request first.
-              </span>
-            )}
-          </span>
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        </div>
+            <button
+              type="button"
+              className="btn btn-secondary fx-ripple"
+              disabled={busy}
+              aria-busy={busy}
+              onClick={handleReset}
+            >
+              Reset
+            </button>
+          </>
+        )}
+        <span className="export-trigger-wrap">
+          <button
+            type="button"
+            className="btn btn-secondary fx-ripple"
+            disabled={!analysis}
+            title={!analysis ? 'Nothing to export yet. Analyse a request first.' : 'Open export options'}
+            aria-describedby={!analysis ? 'export-disabled-hint' : undefined}
+            onClick={(e) => {
+              triggerButtonRipple(e);
+              setIsExportOpen(true);
+            }}
+          >
+            Export
+          </button>
+          {!analysis && (
+            <span id="export-disabled-hint" className="visually-hidden">
+              Nothing to export yet. Analyse a request first.
+            </span>
+          )}
+        </span>
+        <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </div>
+    </div>
+  );
+
+  const heroNotices = (
+    <>
       <NoAssumptionsNotice />
       <StorageNotice
         status={visibleStorageStatus}
@@ -710,15 +772,27 @@ export default function App() {
   );
 
   const footerContent = (
-    <p className="footer-text">
-      BriefReady runs in your browser. History, drafts, and dictionary stay on this device only.
-    </p>
+    <div className="footer-inner">
+      <p className="footer-text">
+        Built by Team Khotey Sikkey · BriefReady runs in your browser. History, drafts, and dictionary stay on this device only.
+      </p>
+      {onToggleCursor && (
+        <button
+          type="button"
+          className="cursor-toggle-btn"
+          aria-pressed={cursorEnabled}
+          onClick={onToggleCursor}
+        >
+          Custom cursor: {cursorEnabled ? 'On' : 'Off'}
+        </button>
+      )}
+    </div>
   );
 
   return (
     <>
       <BackgroundFX />
-      <AppShell header={headerContent} footer={footerContent}>
+      <AppShell header={headerContent} heroNotices={heroNotices} footer={footerContent}>
         {pendingOverwrite && (
           <div className="confirm-banner" role="alertdialog" aria-labelledby="overwrite-title">
             <p id="overwrite-title" className="confirm-text">
@@ -753,6 +827,7 @@ export default function App() {
               text={text}
               referenceDate={referenceDate}
               busy={busy}
+              isAnalyzing={isLeavingInput}
               onChange={handleTextChange}
               onReferenceDateChange={handleReferenceDateChange}
               onAnalyze={handleAnalyze}
@@ -831,6 +906,7 @@ export default function App() {
                   items={analysis.items}
                   meta={analysis.meta}
                   highlightedId={highlightedId}
+                  newlyConfirmedIds={newlyConfirmedIds}
                   onToggleHighlight={handleToggleHighlight}
                   onMarkNotVague={(term) => {
                     addNotVague(term);
@@ -838,56 +914,106 @@ export default function App() {
                   onResolveConflict={handleResolveConflict}
                 />
 
-                <ReplyPanel
-                  hasAnalysis={Boolean(analysis)}
-                  replyText={replyDraft}
-                  replyReceivedOn={replyReceivedOn}
-                  replyError={replyError}
-                  mergedReplies={analysis.replies || []}
-                  highlightedItem={highlightedItem}
-                  busy={busy}
-                  onReplyTextChange={(val) => {
-                    setReplyDraft(val);
-                    if (replyError) setReplyError('');
-                  }}
-                  onReplyDateChange={setReplyReceivedOn}
-                  onPreviewMerge={handlePreviewMerge}
-                  onClearReply={() => {
-                    setReplyDraft('');
-                    setReplyError('');
-                  }}
-                />
+                <div className="workspace-tabs-shell">
+                  <div className="workspace-tabs-bar">
+                    <div
+                      className="workspace-tablist segmented-tabs"
+                      role="tablist"
+                      aria-label="Brief outputs and reply"
+                      style={{
+                        '--tab-count': RESULT_TABS.length,
+                        '--tab-index': activeResultTabIndex,
+                      }}
+                    >
+                      <span className="segmented-tabs-indicator" aria-hidden="true" />
+                      {RESULT_TABS.map((tab, idx) => (
+                        <button
+                          key={tab.id}
+                          id={`workspace-tab-${tab.id}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={activeResultTab === tab.id}
+                          aria-controls={`workspace-panel-${tab.id}`}
+                          tabIndex={activeResultTab === tab.id ? 0 : -1}
+                          className={`segmented-tab-btn ${activeResultTab === tab.id ? 'is-active' : ''}`}
+                          onClick={() => setActiveResultTab(tab.id)}
+                          onKeyDown={(e) => handleResultTabKeyDown(e, idx)}
+                        >
+                          <span>{tab.label}</span>
+                          {tab.badge > 0 && <span className="tab-count-badge">{tab.badge}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-                <div className="draft-sections">
-                  <EditableSection
-                    id="brief-editor"
-                    title="Draft brief"
-                    value={edits.brief}
-                    onChange={handleBriefChange}
-                    copyLabel="Copy brief"
-                    emptyMessage="No draft brief generated yet."
-                    rows={8}
-                  />
+                  <div
+                    key={activeResultTab}
+                    id={`workspace-panel-${activeResultTab}`}
+                    role="tabpanel"
+                    aria-labelledby={`workspace-tab-${activeResultTab}`}
+                    className="tab-panel-fade"
+                  >
+                    {activeResultTab === 'brief' && (
+                      <EditableSection
+                        id="brief-editor"
+                        title="Draft brief"
+                        value={edits.brief}
+                        onChange={handleBriefChange}
+                        copyLabel="Copy brief"
+                        emptyMessage="No draft brief generated yet."
+                        animateReveal={false}
+                        rows={8}
+                      />
+                    )}
 
-                  <EditableSection
-                    id="checklist-editor"
-                    title="Deliverables checklist"
-                    value={edits.checklist}
-                    onChange={handleChecklistChange}
-                    copyLabel="Copy checklist"
-                    emptyMessage="No deliverables checklist generated yet."
-                    rows={4}
-                  />
+                    {activeResultTab === 'checklist' && (
+                      <EditableSection
+                        id="checklist-editor"
+                        title="Deliverables checklist"
+                        value={edits.checklist}
+                        onChange={handleChecklistChange}
+                        copyLabel="Copy checklist"
+                        emptyMessage="No deliverables checklist generated yet."
+                        animateReveal={false}
+                        rows={4}
+                      />
+                    )}
 
-                  <EditableSection
-                    id="questions-editor"
-                    title="Questions for the client"
-                    value={edits.questions}
-                    onChange={handleQuestionsChange}
-                    copyLabel="Copy questions"
-                    emptyMessage="No open questions to send yet."
-                    rows={6}
-                  />
+                    {activeResultTab === 'questions' && (
+                      <EditableSection
+                        id="questions-editor"
+                        title="Questions for the client"
+                        value={edits.questions}
+                        onChange={handleQuestionsChange}
+                        copyLabel="Copy questions"
+                        emptyMessage="No open questions to send yet."
+                        animateReveal={false}
+                        rows={6}
+                      />
+                    )}
+
+                    {activeResultTab === 'reply' && (
+                      <ReplyPanel
+                        hasAnalysis={Boolean(analysis)}
+                        replyText={replyDraft}
+                        replyReceivedOn={replyReceivedOn}
+                        replyError={replyError}
+                        mergedReplies={analysis.replies || []}
+                        highlightedItem={highlightedItem}
+                        busy={busy}
+                        onReplyTextChange={(val) => {
+                          setReplyDraft(val);
+                          if (replyError) setReplyError('');
+                        }}
+                        onReplyDateChange={setReplyReceivedOn}
+                        onPreviewMerge={handlePreviewMerge}
+                        onClearReply={() => {
+                          setReplyDraft('');
+                          setReplyError('');
+                        }}
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

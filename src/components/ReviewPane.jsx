@@ -2,7 +2,7 @@ import { MESSAGES } from '../engine/utils.js';
 import { useSpotlight, useTilt } from '../hooks/useSpotlight.js';
 import AnimatedCounter from './AnimatedCounter.jsx';
 import EmptyState from './EmptyState.jsx';
-import { QuestionIcon, SparkleIcon } from './icons.jsx';
+import { AlertIcon, CheckIcon, QuestionIcon, SparkleIcon } from './icons.jsx';
 import ItemCard from './ItemCard.jsx';
 import StatusRing from './StatusRing.jsx';
 
@@ -14,9 +14,14 @@ const GROUPS = [
 
 function SummaryStatPill({ status, label, count }) {
   const tiltRef = useTilt(4);
+  const Icon =
+    status === 'confirmed' ? CheckIcon : status === 'unclear' ? QuestionIcon : AlertIcon;
   return (
     <span ref={tiltRef} className={`summary-pill status-${status} fx-tilt`}>
-      {label}: <AnimatedCounter value={count} />
+      <Icon className="status-icon" size={13} />
+      <span>
+        {label}: <AnimatedCounter value={count} />
+      </span>
     </span>
   );
 }
@@ -25,6 +30,7 @@ export default function ReviewPane({
   items,
   meta,
   highlightedId,
+  newlyConfirmedIds = [],
   onToggleHighlight,
   onMarkNotVague,
   onResolveConflict,
@@ -91,6 +97,7 @@ export default function ReviewPane({
                   item={item}
                   index={index}
                   isHighlighted={highlightedId === item.id}
+                  isNewlyConfirmed={newlyConfirmedIds.includes(item.id)}
                   onToggleHighlight={onToggleHighlight}
                   onMarkNotVague={onMarkNotVague}
                   onResolveConflict={onResolveConflict}

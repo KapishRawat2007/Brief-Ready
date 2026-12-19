@@ -145,14 +145,23 @@ export default function ExportPanel({
           <div className="export-controls">
             <fieldset className="export-fieldset">
               <legend className="export-legend">Format</legend>
-              <div className="export-tabs" role="radiogroup" aria-label="Export format">
+              <div
+                className="export-tabs segmented-tabs"
+                role="radiogroup"
+                aria-label="Export format"
+                style={{
+                  '--tab-count': FORMAT_OPTIONS.length,
+                  '--tab-index': Math.max(0, FORMAT_OPTIONS.findIndex((o) => o.id === format)),
+                }}
+              >
+                <span className="segmented-tabs-indicator" aria-hidden="true" />
                 {FORMAT_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     role="radio"
                     aria-checked={format === opt.id}
-                    className={`btn btn-small fx-ripple ${format === opt.id ? 'btn-primary' : 'btn-secondary'}`}
+                    className={`segmented-tab-btn ${format === opt.id ? 'is-active' : ''}`}
                     onClick={() => handleFormatChange(opt.id)}
                   >
                     {opt.label}
@@ -183,7 +192,8 @@ export default function ExportPanel({
 
           {!hasAnySection ? (
             <p className="error-message" role="alert">
-              Select at least one section to export.
+              <CrossIcon size={15} className="notice-inline-icon" />
+              <span>Select at least one section to export.</span>
             </p>
           ) : format === 'whatsapp' && whatsappMessages.length > 1 ? (
             <div className="whatsapp-split-list">

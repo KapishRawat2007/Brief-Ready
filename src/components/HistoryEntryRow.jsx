@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { triggerButtonRipple } from '../hooks/ripple.js';
 
 function formatTimestamp(iso) {
@@ -31,6 +31,14 @@ export default function HistoryEntryRow({
   const [titleDraft, setTitleDraft] = useState(entry.title);
   const [renameError, setRenameError] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const leaveTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+    };
+  }, []);
 
   const counts = entry.counts || { confirmed: 0, unclear: 0, missing: 0 };
   const replyCount = Array.isArray(entry.replies) ? entry.replies.length : 0;
@@ -65,7 +73,7 @@ export default function HistoryEntryRow({
   }
 
   return (
-    <li className={`history-row ${isActive ? 'history-row-active' : ''}`}>
+    <li className={`history-row list-row-enter ${isActive ? 'history-row-active' : ''} ${isLeaving ? 'list-row-leaving' : ''}`}>
       <div className="history-row-main">
         {isRenaming ? (
           <div className="history-rename-form">
@@ -136,8 +144,20 @@ export default function HistoryEntryRow({
                 disabled={busy}
                 aria-busy={busy}
                 onClick={() => {
-                  onDelete(entry.id);
-                  setConfirmingDelete(false);
+                  const reduced =
+                    typeof window !== 'undefined' &&
+                    window.matchMedia &&
+                    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                  if (reduced) {
+                    onDelete(entry.id);
+                    setConfirmingDelete(false);
+                    return;
+                  }
+                  setIsLeaving(true);
+                  leaveTimerRef.current = setTimeout(() => {
+                    onDelete(entry.id);
+                    setConfirmingDelete(false);
+                  }, 160);
                 }}
               >
                 Confirm delete

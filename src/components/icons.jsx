@@ -93,3 +93,51 @@ export function ShieldIcon({ className = '', size = 18 }) {
     </svg>
   );
 }
+
+export function BriefLogoIcon({ className = '', size = 28 }) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 32 32" fill="none" width={size} height={size}>
+      <defs>
+        <linearGradient id="briefLogoGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="var(--grad-start)" />
+          <stop offset="55%" stopColor="var(--grad-mid)" />
+          <stop offset="100%" stopColor="var(--grad-end)" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="url(#briefLogoGrad)" />
+      <path d="M9 10h14M9 15.5h8.5M9 21h6" stroke="#ffffff" strokeWidth="2.3" strokeLinecap="round" />
+      <path d="M18.5 20.5l2.5 2.5 4.5-5" stroke="#5eead4" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function AlertIcon({ className = '', size = 14 }) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 16 16" fill="currentColor" width={size} height={size}>
+      <path d="M7.938 2.016A.13.13 0 0 1 8.002 2a.13.13 0 0 1 .063.016.15.15 0 0 1 .054.057l6.857 11.667c.036.06.035.124.002.183a.2.2 0 0 1-.054.06.1.1 0 0 1-.066.017H1.146a.1.1 0 0 1-.066-.017.2.2 0 0 1-.054-.06.18.18 0 0 1 .002-.183L7.884 2.073a.15.15 0 0 1 .054-.057zm1.044-.45a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767L8.982 1.566z" />
+      <path d="M7.002 12a1 1 0 1 1 2 0 1 1 0 0 1-2 0zM7.1 5.995a.905.905 0 1 1 1.8 0l-.35 3.507a.552.552 0 0 1-1.1 0z" />
+    </svg>
+  );
+}
+
+export function SpinnerIcon({ className = '', size = 15 }) {
+  return (
+    <svg aria-hidden="true" className={`btn-spinner ${className}`} viewBox="0 0 16 16" fill="none" width={size} height={size}>
+      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeOpacity="0.28" strokeWidth="2.2" />
+      <path d="M14 8a6 6 0 0 0-6-6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function EmptyIllustration({ className = '', size = 56 }) {
+  return (
+    <svg aria-hidden="true" className={`empty-svg-float ${className}`} viewBox="0 0 64 64" fill="none" width={size} height={size}>
+      <rect x="12" y="8" width="40" height="48" rx="9" fill="var(--surface-solid)" stroke="var(--border-strong)" strokeWidth="2" />
+      <rect x="20" y="18" width="24" height="4" rx="2" fill="var(--grad-start)" fillOpacity="0.55" />
+      <rect x="20" y="27" width="18" height="4" rx="2" fill="var(--grad-mid)" fillOpacity="0.4" />
+      <rect x="20" y="36" width="14" height="4" rx="2" fill="var(--accent-teal)" fillOpacity="0.45" />
+      <circle cx="46" cy="44" r="10" fill="var(--calc-bg)" stroke="var(--calc-border)" strokeWidth="2" />
+      <path d="M42.5 44l2.2 2.2 4.3-4.4" stroke="var(--calc-text)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
