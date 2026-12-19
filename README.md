@@ -176,10 +176,7 @@ npm run preview  # Serve the production dist/ bundle locally
 
 ```text
 Brief Ready/
-├─ AGENT.md                        # Implementation rules, UI messages, and invariants
-├─ PRD.md                          # Product Requirements Document (v1.2 + Round 3 audit notes)
 ├─ README.md                       # Project documentation
-├─ requirements.txt                # Dependency and constraint inventory
 ├─ docs/
 │  └─ TESTING.md                   # Automated & manual test checklist and baseline records
 ├─ index.html                      # App shell and pre-paint prefers-color-scheme theme script
