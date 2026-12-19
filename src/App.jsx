@@ -6,7 +6,7 @@ import DictionaryPanel from './components/DictionaryPanel.jsx';
 import EditableSection from './components/EditableSection.jsx';
 import ExportPanel from './components/ExportPanel.jsx';
 import HistoryPanel from './components/HistoryPanel.jsx';
-import { BriefLogoIcon, CrossIcon, QuestionIcon, SparkleIcon } from './components/icons.jsx';
+import { BriefLogoIcon, CrossIcon, CursorIcon, QuestionIcon, SparkleIcon } from './components/icons.jsx';
 import MergePreview from './components/MergePreview.jsx';
 import NoAssumptionsNotice from './components/NoAssumptionsNotice.jsx';
 import OriginalPane from './components/OriginalPane.jsx';
@@ -170,6 +170,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
   const [isDictionaryOpen, setIsDictionaryOpen] = useState(false);
   const [activeResultTab, setActiveResultTab] = useState('brief');
   const [newlyConfirmedIds, setNewlyConfirmedIds] = useState([]);
+  const [cursorAnnouncement, setCursorAnnouncement] = useState('');
   const [exportSections, setExportSections] = useState({
     brief: true,
     checklist: true,
@@ -778,6 +779,28 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
             </span>
           )}
         </span>
+        {onToggleCursor && (
+          <>
+            <button
+              type="button"
+              className={`btn btn-secondary cursor-header-toggle fx-ripple ${cursorEnabled ? 'is-cursor-on' : 'is-cursor-off'}`}
+              aria-pressed={cursorEnabled}
+              aria-label={cursorEnabled ? 'Custom cursor: on' : 'Custom cursor: off'}
+              title={cursorEnabled ? 'Custom cursor: on' : 'Custom cursor: off'}
+              onClick={(e) => {
+                triggerButtonRipple(e);
+                setCursorAnnouncement(cursorEnabled ? 'Custom cursor off' : 'Custom cursor on');
+                onToggleCursor();
+              }}
+            >
+              <CursorIcon enabled={cursorEnabled} className="cursor-toggle-icon" />
+              <span className="cursor-toggle-label">Cursor</span>
+            </button>
+            <span className="visually-hidden" aria-live="polite">
+              {cursorAnnouncement}
+            </span>
+          </>
+        )}
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </div>
     </div>
@@ -796,21 +819,9 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
   );
 
   const footerContent = (
-    <div className="footer-inner">
-      <p className="footer-text">
-        Built by Team Khotey Sikkey · BriefReady runs in your browser. History, drafts, and dictionary stay on this device only.
-      </p>
-      {onToggleCursor && (
-        <button
-          type="button"
-          className="cursor-toggle-btn"
-          aria-pressed={cursorEnabled}
-          onClick={onToggleCursor}
-        >
-          Custom cursor: {cursorEnabled ? 'On' : 'Off'}
-        </button>
-      )}
-    </div>
+    <p className="footer-text">
+      Built by Team Khotey Sikkey · BriefReady runs in your browser. History, drafts, and dictionary stay on this device only.
+    </p>
   );
 
   return (

@@ -1,22 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
+import { storage as defaultStorage } from '../storage/storage.js';
+
+export const CURSOR_PREF_KEY = 'briefready:v1:cursor';
 
 const FINE_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
-const INTERACTIVE_SELECTOR = [
-  'a[href]',
-  'button',
-  'select',
-  'summary',
-  'label',
-  '[role="button"]',
-  '[role="tab"]',
-  '[role="radio"]',
-  '[role="checkbox"]',
-].join(',');
+const INTERACTIVE_SELECTOR =
+  'a, button, [role="button"], [role="tab"], summary, label, select, input[type="checkbox"], input[type="radio"]';
 
 const TEXT_INPUT_SELECTOR =
-  'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, [contenteditable="true"]';
+  'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, [contenteditable], [contenteditable="true"]';
+
+/**
+ * Reads the persisted custom cursor preference safely through the storage wrapper.
+ * Defaults to `true` when unset, invalid, or unavailable.
+ */
+export function readCursorPreference(storageApi = defaultStorage) {
+  try {
+    if (!storageApi || typeof storageApi.read !== 'function') return true;
+    const saved = storageApi.read(CURSOR_PREF_KEY);
+    return typeof saved === 'boolean' ? saved : true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Saves the custom cursor preference safely through the storage wrapper.
+ */
+export function writeCursorPreference(enabled, storageApi = defaultStorage) {
+  const next = Boolean(enabled);
+  try {
+    if (!storageApi || typeof storageApi.write !== 'function') return false;
+    return Boolean(storageApi.write(CURSOR_PREF_KEY, next));
+  } catch {
+    return false;
+  }
+}
 
 function isCursorEligibleNow() {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -24,6 +45,12 @@ function isCursorEligibleNow() {
     window.matchMedia(FINE_POINTER_QUERY).matches &&
     !window.matchMedia(REDUCED_MOTION_QUERY).matches
   );
+}
+
+function resolveElement(target) {
+  if (!target) return null;
+  if (target.nodeType === 1) return target;
+  return target.parentElement || null;
 }
 
 function isDisabledElement(el) {
@@ -35,7 +62,7 @@ function isDisabledElement(el) {
 
 /**
  * Drives a single-rAF 60fps custom cursor (dot + lerp ring + 3 trail dots + click ripple)
- * via ref transforms with zero React re-renders during pointer motion or scroll.
+ * rendered inside a document.body portal with event delegation on pointerover/pointerout.
  */
 export function useCursor(enabled = true) {
   const [eligible, setEligible] = useState(isCursorEligibleNow);
@@ -73,26 +100,21 @@ export function useCursor(enabled = true) {
     const rootNode = rootRef.current;
 
     if (!active) {
-      htmlEl.classList.remove('custom-cursor-active');
-      if (rootNode && typeof rootNode.hidePopover === 'function') {
+      htmlEl.classList.remove('cursor-enabled', 'custom-cursor-active');
+      if (rootNode) {
         try {
-          rootNode.hidePopover();
+          if (typeof rootNode.hidePopover === 'function' && rootNode.hasAttribute('popover')) {
+            rootNode.hidePopover();
+          }
         } catch {
-          // Ignore if already closed
+          // Ignore cleanup errors
         }
+        rootNode.removeAttribute('popover');
       }
       return undefined;
     }
 
-    htmlEl.classList.add('custom-cursor-active');
-    const supportsPopover = Boolean(rootNode && typeof rootNode.showPopover === 'function');
-    if (supportsPopover) {
-      try {
-        rootNode.showPopover();
-      } catch {
-        // Ignore if not supported in environment
-      }
-    }
+    htmlEl.classList.add('cursor-enabled', 'custom-cursor-active');
 
     let frameId = null;
     let scrollFrameId = null;
@@ -104,7 +126,8 @@ export function useCursor(enabled = true) {
     const trailX = [-100, -100, -100];
     const trailY = [-100, -100, -100];
     let rippleAnim = null;
-    let lastDialogEl = null;
+    let inTopLayer = false;
+    let lastHoverTarget = null;
 
     function syncAllToTarget(x, y) {
       const t = `translate3d(${x}px, ${y}px, 0)`;
@@ -115,21 +138,35 @@ export function useCursor(enabled = true) {
       if (trail2Ref.current) trail2Ref.current.style.transform = t;
     }
 
-    function promoteOverDialog(el) {
-      const dialogEl = el && typeof el.closest === 'function' ? el.closest('dialog[open]') : null;
-      if (dialogEl !== lastDialogEl) {
-        lastDialogEl = dialogEl;
-        if (supportsPopover && dialogEl && rootRef.current) {
-          try {
-            rootRef.current.hidePopover();
-            rootRef.current.showPopover();
-          } catch {
-            // Ignore popover promote errors
+    function syncDialogTopLayer() {
+      const rootEl = rootRef.current;
+      if (!rootEl || typeof rootEl.showPopover !== 'function') return;
+
+      const openModal = document.querySelector('dialog[open]');
+      if (openModal) {
+        try {
+          if (!rootEl.hasAttribute('popover')) {
+            rootEl.setAttribute('popover', 'manual');
           }
+          if (inTopLayer && typeof rootEl.hidePopover === 'function') {
+            rootEl.hidePopover();
+          }
+          rootEl.showPopover();
+          inTopLayer = true;
+        } catch {
+          inTopLayer = false;
+          rootEl.removeAttribute('popover');
         }
-      }
-      if (!supportsPopover && rootRef.current) {
-        rootRef.current.classList.toggle('is-native-dialog-fallback', Boolean(dialogEl));
+      } else if (inTopLayer) {
+        try {
+          if (typeof rootEl.hidePopover === 'function') {
+            rootEl.hidePopover();
+          }
+        } catch {
+          // Ignore close errors
+        }
+        rootEl.removeAttribute('popover');
+        inTopLayer = false;
       }
     }
 
@@ -188,23 +225,40 @@ export function useCursor(enabled = true) {
       }
     }
 
-    function updateHoverState(target) {
+    function applyInteractiveState(targetNode) {
       const rootEl = rootRef.current;
       if (!rootEl) return;
-      const el = target && target.nodeType === 1 ? target : null;
-      promoteOverDialog(el);
 
+      const el = resolveElement(targetNode);
       const overIframe = Boolean(el && el.tagName === 'IFRAME');
       const onText = Boolean(el && el.closest(TEXT_INPUT_SELECTOR));
       const disabled = Boolean(el && isDisabledElement(el));
-      const interactive = Boolean(
-        !overIframe && !onText && !disabled && el && el.closest(INTERACTIVE_SELECTOR),
-      );
+      const interactiveEl = !overIframe && !onText && !disabled && el ? el.closest(INTERACTIVE_SELECTOR) : null;
 
       rootEl.classList.toggle('is-over-iframe', overIframe);
       rootEl.classList.toggle('is-text-target', onText);
       rootEl.classList.toggle('is-disabled', disabled);
-      rootEl.classList.toggle('is-hover', interactive);
+      rootEl.classList.toggle('is-hover', Boolean(interactiveEl));
+    }
+
+    function handlePointerOver(event) {
+      applyInteractiveState(event.target);
+    }
+
+    function handlePointerOut(event) {
+      const currentEl = resolveElement(event.target);
+      const nextEl = resolveElement(event.relatedTarget);
+
+      // Ignore transitions within the same interactive ancestor (button -> icon/text)
+      if (currentEl && nextEl) {
+        const currentInteractive = currentEl.closest(INTERACTIVE_SELECTOR);
+        const nextInteractive = nextEl.closest(INTERACTIVE_SELECTOR);
+        if (currentInteractive && currentInteractive === nextInteractive) {
+          return;
+        }
+      }
+
+      applyInteractiveState(event.relatedTarget);
     }
 
     function handlePointerMove(event) {
@@ -225,12 +279,19 @@ export function useCursor(enabled = true) {
         trailX[2] = targetX;
         trailY[2] = targetY;
         syncAllToTarget(targetX, targetY);
+        lastHoverTarget = event.target;
+        applyInteractiveState(event.target);
         setLayerVisible(true);
-      } else if (dotRef.current) {
-        dotRef.current.style.transform = `translate3d(${targetX}px, ${targetY}px, 0)`;
+      } else {
+        if (dotRef.current) {
+          dotRef.current.style.transform = `translate3d(${targetX}px, ${targetY}px, 0)`;
+        }
+        if (event.target !== lastHoverTarget) {
+          lastHoverTarget = event.target;
+          applyInteractiveState(event.target);
+        }
       }
 
-      updateHoverState(event.target);
       ensureLoop();
     }
 
@@ -240,7 +301,7 @@ export function useCursor(enabled = true) {
         scrollFrameId = null;
         if (!visible || typeof document.elementFromPoint !== 'function') return;
         const under = document.elementFromPoint(targetX, targetY);
-        updateHoverState(under);
+        applyInteractiveState(under);
       });
     }
 
@@ -289,6 +350,22 @@ export function useCursor(enabled = true) {
       }
     }
 
+    syncDialogTopLayer();
+    let dialogObserver = null;
+    if (typeof MutationObserver === 'function') {
+      dialogObserver = new MutationObserver(() => {
+        syncDialogTopLayer();
+      });
+      dialogObserver.observe(document.body, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['open'],
+        childList: true,
+      });
+    }
+
+    document.addEventListener('pointerover', handlePointerOver, { passive: true });
+    document.addEventListener('pointerout', handlePointerOut, { passive: true });
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
     window.addEventListener('pointerup', handlePointerUp, { passive: true });
@@ -302,14 +379,20 @@ export function useCursor(enabled = true) {
       stopLoop();
       if (scrollFrameId !== null) cancelAnimationFrame(scrollFrameId);
       if (rippleAnim) rippleAnim.cancel();
-      htmlEl.classList.remove('custom-cursor-active');
-      if (supportsPopover && rootNode) {
+      if (dialogObserver) dialogObserver.disconnect();
+      htmlEl.classList.remove('cursor-enabled', 'custom-cursor-active');
+      if (rootNode) {
         try {
-          rootNode.hidePopover();
+          if (typeof rootNode.hidePopover === 'function' && rootNode.hasAttribute('popover')) {
+            rootNode.hidePopover();
+          }
         } catch {
           // Ignore close cleanup errors
         }
+        rootNode.removeAttribute('popover');
       }
+      document.removeEventListener('pointerover', handlePointerOver);
+      document.removeEventListener('pointerout', handlePointerOut);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerUp);

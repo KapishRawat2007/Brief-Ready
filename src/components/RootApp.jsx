@@ -1,17 +1,13 @@
 import { useState } from 'react';
 import App from '../App.jsx';
+import { readCursorPreference, writeCursorPreference } from '../hooks/useCursor.js';
 import { STORAGE_KEYS, storage } from '../storage/storage.js';
 import CustomCursor from './CustomCursor.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 
-const CURSOR_PREF_KEY = 'briefready:v1:cursor';
-
 export default function RootApp() {
   const [appKey, setAppKey] = useState(0);
-  const [cursorEnabled, setCursorEnabled] = useState(() => {
-    const saved = storage.read(CURSOR_PREF_KEY);
-    return typeof saved === 'boolean' ? saved : true;
-  });
+  const [cursorEnabled, setCursorEnabled] = useState(() => readCursorPreference(storage));
 
   function handleResetFromBoundary() {
     storage.remove(STORAGE_KEYS.draft);
@@ -21,7 +17,7 @@ export default function RootApp() {
   function handleToggleCursor() {
     setCursorEnabled((prev) => {
       const next = !prev;
-      storage.write(CURSOR_PREF_KEY, next);
+      writeCursorPreference(next, storage);
       return next;
     });
   }

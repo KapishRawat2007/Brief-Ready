@@ -141,3 +141,28 @@ export function EmptyIllustration({ className = '', size = 56 }) {
     </svg>
   );
 }
+
+export function CursorIcon({ enabled = true, className = '', size = 18 }) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 20 20" fill="none" width={size} height={size}>
+      <path
+        d="M4.5 2.5L16 10.5l-5.2 1.2-2.6 5.3-3.7-14.5z"
+        fill={enabled ? 'var(--primary)' : 'none'}
+        stroke={enabled ? 'var(--primary)' : 'currentColor'}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      {!enabled && (
+        <line
+          x1="3"
+          y1="3"
+          x2="17"
+          y2="17"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+}

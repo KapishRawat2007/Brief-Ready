@@ -1,19 +1,15 @@
+import { createPortal } from 'react-dom';
 import { useCursor } from '../hooks/useCursor.js';
 
 export default function CustomCursor({ enabled = true }) {
   const { active, rootRef, dotRef, ringRef, rippleRef, trailRefs } = useCursor(enabled);
 
-  if (!active) {
+  if (!active || typeof document === 'undefined' || !document.body) {
     return null;
   }
 
-  return (
-    <div
-      ref={rootRef}
-      popover="manual"
-      className="custom-cursor-layer"
-      aria-hidden="true"
-    >
+  return createPortal(
+    <div ref={rootRef} className="custom-cursor-layer" aria-hidden="true">
       {trailRefs.map((refObj, idx) => (
         <span
           key={idx}
@@ -24,6 +20,7 @@ export default function CustomCursor({ enabled = true }) {
       <span ref={rippleRef} className="custom-cursor-ripple" />
       <span ref={ringRef} className="custom-cursor-ring" />
       <span ref={dotRef} className="custom-cursor-dot" />
-    </div>
+    </div>,
+    document.body,
   );
 }

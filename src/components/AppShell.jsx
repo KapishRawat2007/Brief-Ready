@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { computeNextScrolled } from '../utils/scrollState.js';
 
 export default function AppShell({ header, heroNotices = null, footer, children }) {
   const headerRef = useRef(null);
   const shellRef = useRef(null);
+  const isScrolledRef = useRef(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
   useEffect(() => {
@@ -40,10 +42,16 @@ export default function AppShell({ header, heroNotices = null, footer, children 
   useEffect(() => {
     let frameId = null;
 
-    function updateScroll() {
+    function applyScrollMetrics() {
       frameId = null;
-      const y = window.scrollY || window.pageYOffset || 0;
-      setIsScrolled(y > 8);
+      const rawY = window.scrollY || window.pageYOffset || 0;
+      const y = Math.max(0, rawY);
+
+      const nextScrolled = computeNextScrolled(y, isScrolledRef.current);
+      if (nextScrolled !== isScrolledRef.current) {
+        isScrolledRef.current = nextScrolled;
+        setIsScrolled(nextScrolled);
+      }
 
       const headerEl = headerRef.current;
       if (headerEl) {
@@ -54,18 +62,18 @@ export default function AppShell({ header, heroNotices = null, footer, children 
       }
     }
 
-    function onScroll() {
+    function onScrollOrResize() {
       if (frameId === null) {
-        frameId = requestAnimationFrame(updateScroll);
+        frameId = requestAnimationFrame(applyScrollMetrics);
       }
     }
 
-    updateScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
+    applyScrollMetrics();
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
     return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
       if (frameId !== null) {
         cancelAnimationFrame(frameId);
       }
