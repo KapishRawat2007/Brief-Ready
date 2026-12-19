@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { HISTORY_MAX_ENTRIES } from '../engine/history.js';
+import { useDialogModal } from '../hooks/useDialogModal.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import EmptyState from './EmptyState.jsx';
 import HistoryEntryRow from './HistoryEntryRow.jsx';
@@ -20,20 +21,7 @@ export default function HistoryPanel({
   const dialogRef = useRef(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen && !dialog.open) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-      }
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
+  useDialogModal(dialogRef, isOpen);
 
   return (
     <>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import { CrossIcon } from './icons.jsx';
 
 function formatTimestamp(iso) {
   if (!iso) return '';
@@ -97,7 +98,7 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-primary btn-small"
-                disabled={busy}
+                disabled={busy || isLeaving}
                 onClick={submitRename}
               >
                 Save
@@ -105,6 +106,7 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-secondary btn-small"
+                disabled={isLeaving}
                 onClick={() => {
                   setIsRenaming(false);
                   setRenameError('');
@@ -115,7 +117,8 @@ export default function HistoryEntryRow({
             </div>
             {renameError && (
               <p className="error-message" role="alert">
-                {renameError}
+                <CrossIcon size={15} className="notice-inline-icon" />
+                <span>{renameError}</span>
               </p>
             )}
           </div>
@@ -144,6 +147,7 @@ export default function HistoryEntryRow({
                 disabled={busy}
                 aria-busy={busy}
                 onClick={() => {
+                  if (isLeaving) return;
                   const reduced =
                     typeof window !== 'undefined' &&
                     window.matchMedia &&
@@ -165,6 +169,7 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-secondary btn-small"
+                disabled={isLeaving}
                 onClick={() => setConfirmingDelete(false)}
               >
                 Cancel
@@ -175,7 +180,7 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-primary btn-small fx-ripple"
-                disabled={busy}
+                disabled={busy || isLeaving}
                 aria-busy={busy}
                 onClick={(e) => {
                   triggerButtonRipple(e);
@@ -187,7 +192,7 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-secondary btn-small fx-ripple"
-                disabled={busy}
+                disabled={busy || isLeaving}
                 onClick={startRename}
               >
                 Rename
@@ -195,7 +200,7 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-secondary btn-small fx-ripple"
-                disabled={busy}
+                disabled={busy || isLeaving}
                 aria-busy={busy}
                 onClick={(e) => {
                   triggerButtonRipple(e);
@@ -207,7 +212,7 @@ export default function HistoryEntryRow({
               <button
                 type="button"
                 className="btn btn-secondary btn-small fx-ripple"
-                disabled={busy}
+                disabled={busy || isLeaving}
                 onClick={() => setConfirmingDelete(true)}
               >
                 Delete

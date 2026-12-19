@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import { useDialogModal } from '../hooks/useDialogModal.js';
 
 export default function ConfirmDialog({
   isOpen,
@@ -8,25 +9,12 @@ export default function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   confirmDanger = false,
+  restoreFocusSelector = '',
   onConfirm,
   onCancel,
 }) {
   const dialogRef = useRef(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen && !dialog.open) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-      }
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
+  useDialogModal(dialogRef, isOpen, restoreFocusSelector);
 
   return (
     <dialog

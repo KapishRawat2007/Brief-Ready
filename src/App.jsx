@@ -140,6 +140,9 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
   });
 
   const [text, setText] = useState(initialState.text);
+  const [analyzedText, setAnalyzedText] = useState(() =>
+    initialState.analysis ? initialState.text : '',
+  );
   const [referenceDate, setReferenceDate] = useState(initialState.referenceDate);
   const [analysis, setAnalysis] = useState(initialState.analysis);
   const [analysisStamp, setAnalysisStamp] = useState(() =>
@@ -251,6 +254,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
     };
 
     setAnalysis(finalState);
+    setAnalyzedText(targetText);
     setAnalysisStamp(dictionaryStamp);
     setEdits(nextEdits);
     setReplayWarnings(notApplied);
@@ -389,6 +393,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
         clearTimeout(transitionTimerRef.current);
       }
       setText('');
+      setAnalyzedText('');
       setReferenceDate(getTodayLocalISO());
       setAnalysis(null);
       setAnalysisStamp('');
@@ -444,7 +449,19 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
   }
 
   function handleToggleHighlight(id) {
-    setHighlightedId((prev) => (prev === id ? null : id));
+    const nextId = highlightedId === id ? null : id;
+    setHighlightedId(nextId);
+    if (nextId && analysis) {
+      const target = analysis.items.find((item) => item.id === nextId);
+      if (
+        target &&
+        Array.isArray(target.evidence) &&
+        target.evidence.length > 0 &&
+        target.start === null
+      ) {
+        setActiveResultTab('reply');
+      }
+    }
   }
 
   function handleToggleExportSection(key) {
@@ -581,6 +598,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
         };
 
     setText(entry.text);
+    setAnalyzedText(entry.text);
     setReferenceDate(refDate);
     setAnalysis(result);
     setAnalysisStamp(dictionaryStamp);
@@ -590,6 +608,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
     setReplyError('');
     setActiveEntryId(entry.id);
     setHighlightedId(null);
+    setActiveResultTab('brief');
     setPendingOverwrite(null);
     setPendingOpenEntry(null);
     setError('');
@@ -636,6 +655,11 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
     original: text,
   };
 
+  const isAnalysisStale = Boolean(analysis && text !== analyzedText);
+  const canExport = Boolean(analysis && view === 'result' && !isAnalysisStale);
+  const exportDisabledHint = !analysis
+    ? 'Nothing to export yet. Analyse a request first.'
+    : 'Analyse your updated request before exporting.';
   const visibleStorageStatus = storageStatus !== dismissedStatus ? storageStatus : 'ok';
   const dictionaryChanged = Boolean(analysis && analysisStamp && analysisStamp !== dictionaryStamp);
 
@@ -738,9 +762,9 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
           <button
             type="button"
             className="btn btn-secondary fx-ripple"
-            disabled={!analysis}
-            title={!analysis ? 'Nothing to export yet. Analyse a request first.' : 'Open export options'}
-            aria-describedby={!analysis ? 'export-disabled-hint' : undefined}
+            disabled={!canExport}
+            title={!canExport ? exportDisabledHint : 'Open export options'}
+            aria-describedby={!canExport ? 'export-disabled-hint' : undefined}
             onClick={(e) => {
               triggerButtonRipple(e);
               setIsExportOpen(true);
@@ -748,9 +772,9 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
           >
             Export
           </button>
-          {!analysis && (
+          {!canExport && (
             <span id="export-disabled-hint" className="visually-hidden">
-              Nothing to export yet. Analyse a request first.
+              {exportDisabledHint}
             </span>
           )}
         </span>
@@ -1074,6 +1098,7 @@ export default function App({ cursorEnabled = true, onToggleCursor = null } = {}
         message="You have edited the brief, checklist, or questions. Accepting this reply merge will regenerate them."
         confirmLabel="Replace with merged draft"
         cancelLabel="Cancel"
+        restoreFocusSelector="#preview-merge-btn"
         onConfirm={() => {
           if (pendingMergeAccept) {
             commitMerge(pendingMergeAccept.preview, pendingMergeAccept.decisions, false);

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import { useDialogModal } from '../hooks/useDialogModal.js';
 import DateChip from './DateChip.jsx';
+import EmptyState from './EmptyState.jsx';
 import { CrossIcon } from './icons.jsx';
 
 export default function MergePreview({
@@ -31,20 +33,7 @@ export default function MergePreview({
         };
   const { confirmedPossibleIds, conflictChoices, manualAssignments } = activeSelections;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen && preview && !dialog.open) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-      }
-    } else if ((!isOpen || !preview) && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen, preview]);
+  useDialogModal(dialogRef, Boolean(isOpen && preview), '#preview-merge-btn');
 
   if (!preview) return null;
 
@@ -127,7 +116,7 @@ export default function MergePreview({
         <div className="dialog-header">
           <div className="dialog-title-group">
             <h2 id="merge-preview-title">Merge preview</h2>
-            <span className="count-chip">
+            <span className="count-chip" aria-live="polite">
               {answeredCount} of {preview.summary.total} questions answered
             </span>
           </div>
@@ -150,7 +139,7 @@ export default function MergePreview({
           aria-valuemin={0}
           aria-valuemax={preview.summary.total}
         >
-          <div className="merge-progress-fill" style={{ width: `${progressPct}%` }} />
+          <div className="merge-progress-fill" style={{ '--progress': progressPct }} />
         </div>
 
         <div className="dialog-body fx-scrollbars">
@@ -161,9 +150,7 @@ export default function MergePreview({
           ) : (
             <>
               {!hasAnyDelta && (
-                <p className="empty-state-message" role="status">
-                  No questions were answered by this reply.
-                </p>
+                <EmptyState message="No questions were answered by this reply." />
               )}
 
               {preview.changes.length > 0 && (

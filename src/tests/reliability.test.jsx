@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
+import CustomCursor from '../components/CustomCursor.jsx';
 import ErrorBoundary from '../components/ErrorBoundary.jsx';
 import { MESSAGES, clampCodePointRange } from '../engine/utils.js';
 import { STORAGE_KEYS, storage } from '../storage/storage.js';
@@ -188,5 +189,108 @@ describe('Reliability & Component tests (RL-1 to RL-11)', () => {
     const clamped = clampCodePointRange(text, 1, 2);
     const slice = text.slice(clamped.start, clamped.end);
     expect(slice).toBe('🚀');
+  });
+
+  it('Issue 1 & 3: disables Export when edited text becomes stale and restores focus when closing dialog', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const textarea = screen.getByLabelText('Client request');
+    fireEvent.change(textarea, {
+      target: { value: 'Build a 5 page website with contact form.' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+
+    await screen.findByRole('heading', { name: 'Review' });
+    const exportBtn = screen.getByRole('button', { name: 'Export' });
+    expect(exportBtn).not.toBeDisabled();
+
+    // Open History then Escape -> focus returns to History opener button
+    const historyBtn = screen.getByRole('button', { name: /History \(1\)/ });
+    historyBtn.focus();
+    await user.click(historyBtn);
+    const historyDialog = document.querySelector('.history-dialog');
+    expect(historyDialog).toHaveAttribute('open');
+    fireEvent(historyDialog, new Event('cancel', { cancelable: true }));
+    await Promise.resolve();
+    expect(document.activeElement).toBe(historyBtn);
+
+    // Edit request and change text -> Export disables to prevent stale mismatch
+    await user.click(screen.getByRole('button', { name: 'Edit request' }));
+    const editedInput = screen.getByLabelText('Client request');
+    fireEvent.change(editedInput, { target: { value: 'Build a logo instead.' } });
+    expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+  });
+
+  it('Issue 2: clicking a reply-sourced badge switches to the Reply tab and highlights its quote', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const textarea = screen.getByLabelText('Client request');
+    fireEvent.change(textarea, { target: { value: 'Build a website' } });
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+
+    const replyTab = await screen.findByRole('tab', { name: /Reply/i });
+    await user.click(replyTab);
+
+    const replyTextarea = screen.getByRole('textbox', { name: 'Client reply' });
+    fireEvent.change(replyTextarea, { target: { value: 'Five pages please.' } });
+    await user.click(screen.getByRole('button', { name: 'Preview merge' }));
+
+    const mergeDialog = document.querySelector('.merge-preview-dialog');
+    await user.click(within(mergeDialog).getByRole('button', { name: 'Accept' }));
+
+    // Switch away to Brief tab, then click the reply-confirmed badge
+    await user.click(screen.getByRole('tab', { name: 'Brief' }));
+    const badges = screen.getAllByRole('button', { name: 'Confirmed' });
+    // First confirmed is Deliverable ("website"), second is Pages / screens ("Five pages")
+    await user.click(badges[1]);
+
+    expect(screen.getByRole('tab', { name: /Reply/i })).toHaveAttribute('aria-selected', 'true');
+    const replyMark = document.querySelector('.merged-reply-text mark');
+    expect(replyMark).toBeInTheDocument();
+    expect(replyMark.textContent.toLowerCase()).toBe('five pages');
+  });
+
+  it('Issue 4: CustomCursor tracks pointer, hides on textarea/leave, and cleans up root class on unmount', () => {
+    const prevMatchMedia = window.matchMedia;
+    window.matchMedia = (query) => ({
+      matches: query === '(hover: hover) and (pointer: fine)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    });
+
+    const { unmount } = render(
+      <div>
+        <CustomCursor enabled />
+        <textarea aria-label="Editor" />
+      </div>,
+    );
+
+    const layer = document.querySelector('.custom-cursor-layer');
+    expect(layer).toBeInTheDocument();
+    expect(document.documentElement).toHaveClass('custom-cursor-active');
+
+    const ring = document.querySelector('.custom-cursor-ring');
+    const dot = document.querySelector('.custom-cursor-dot');
+    const area = screen.getByLabelText('Editor');
+
+    fireEvent(window, new MouseEvent('pointermove', { clientX: 120, clientY: 240, bubbles: true }));
+    expect(dot.style.transform).toMatch(/translate3d\(120px,\s*240px,\s*0(px)?\)/);
+    expect(ring.style.transform).toMatch(/translate3d\(120px,\s*240px,\s*0(px)?\)/);
+    expect(layer).toHaveClass('is-visible');
+
+    fireEvent.pointerMove(area, { clientX: 130, clientY: 250, bubbles: true });
+    expect(layer).toHaveClass('is-text-target');
+
+    fireEvent(document.documentElement, new MouseEvent('mouseleave'));
+    expect(layer).not.toHaveClass('is-visible');
+
+    unmount();
+    expect(document.documentElement).not.toHaveClass('custom-cursor-active');
+    window.matchMedia = prevMatchMedia;
   });
 });

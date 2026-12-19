@@ -1,5 +1,6 @@
 import { MAX_REQUEST_LENGTH, WARNING_REQUEST_LENGTH } from '../engine/utils.js';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import EmptyState from './EmptyState.jsx';
 import { CrossIcon } from './icons.jsx';
 
 function renderHighlightedReply(replyText, evidence) {
@@ -52,9 +53,7 @@ export default function ReplyPanel({
       </div>
 
       {!hasAnalysis ? (
-        <p className="empty-state-message">
-          Analyse a request first, then paste the client&apos;s reply here.
-        </p>
+        <EmptyState message="Analyse a request first, then paste the client's reply here." />
       ) : (
         <>
           <label htmlFor="reply-textarea" className="visually-hidden">
@@ -81,6 +80,7 @@ export default function ReplyPanel({
           <div className="form-footer-row">
             <div className="button-row">
               <button
+                id="preview-merge-btn"
                 type="button"
                 className="btn btn-primary btn-small fx-ripple"
                 disabled={busy}
@@ -122,7 +122,7 @@ export default function ReplyPanel({
           <div className="merged-replies-section">
             <h4 className="merged-replies-heading">Replies merged ({mergedReplies.length})</h4>
             {mergedReplies.length === 0 ? (
-              <p className="empty-state-message">No client replies merged yet.</p>
+              <EmptyState message="No client replies merged yet." />
             ) : (
               <ul className="merged-replies-list">
                 {mergedReplies.map((reply, idx) => {

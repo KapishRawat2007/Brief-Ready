@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildExport, safeFileName, toMarkdown, toPlainText } from '../engine/exporters.js';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import { useDialogModal } from '../hooks/useDialogModal.js';
 import { copyToClipboard, downloadTextFile, printDocument } from '../utils/browserActions.js';
 import ExportPreview from './ExportPreview.jsx';
 import { AnimatedCheckIcon, CopyIcon, CrossIcon } from './icons.jsx';
@@ -37,20 +38,7 @@ export default function ExportPanel({
   const [fallbackText, setFallbackText] = useState(null);
   const copyTimerRef = useRef(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen && !dialog.open) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-      }
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
+  useDialogModal(dialogRef, isOpen);
 
   useEffect(() => {
     return () => {

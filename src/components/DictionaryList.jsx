@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { triggerButtonRipple } from '../hooks/ripple.js';
 import EmptyState from './EmptyState.jsx';
+import { CrossIcon } from './icons.jsx';
 
 export default function DictionaryList({
   items,
   listKey,
   emptyText,
+  busy = false,
   onEdit,
   onDelete,
 }) {
@@ -76,6 +78,7 @@ export default function DictionaryList({
               <button
                 type="button"
                 className="btn btn-primary btn-small"
+                disabled={busy || leavingId === item.id}
                 onClick={() => submitEdit(item.id)}
               >
                 Save
@@ -83,6 +86,7 @@ export default function DictionaryList({
               <button
                 type="button"
                 className="btn btn-secondary btn-small"
+                disabled={leavingId === item.id}
                 onClick={() => {
                   setEditingId(null);
                   setError('');
@@ -92,7 +96,8 @@ export default function DictionaryList({
               </button>
               {error && (
                 <p className="error-message" role="alert">
-                  {error}
+                  <CrossIcon size={15} className="notice-inline-icon" />
+                  <span>{error}</span>
                 </p>
               )}
             </div>
@@ -103,6 +108,7 @@ export default function DictionaryList({
                 <button
                   type="button"
                   className="btn btn-secondary btn-small fx-ripple"
+                  disabled={busy || leavingId === item.id}
                   onClick={() => startEdit(item)}
                 >
                   Edit
@@ -110,7 +116,9 @@ export default function DictionaryList({
                 <button
                   type="button"
                   className="btn btn-secondary btn-small fx-ripple"
+                  disabled={busy || leavingId === item.id}
                   onClick={(e) => {
+                    if (leavingId === item.id) return;
                     triggerButtonRipple(e);
                     const reduced =
                       typeof window !== 'undefined' &&

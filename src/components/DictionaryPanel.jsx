@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { DICTIONARY_LIMITS } from '../engine/dictionary.js';
 import { triggerButtonRipple } from '../hooks/ripple.js';
+import { useDialogModal } from '../hooks/useDialogModal.js';
 import { downloadTextFile } from '../utils/browserActions.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import DictionaryList from './DictionaryList.jsx';
+import EmptyState from './EmptyState.jsx';
 import { CrossIcon } from './icons.jsx';
 
 export default function DictionaryPanel({
@@ -48,20 +50,7 @@ export default function DictionaryPanel({
   const [importError, setImportError] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen && !dialog.open) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-      }
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [isOpen]);
+  useDialogModal(dialogRef, isOpen);
 
   const extraCount = dictionary.extraVagueTerms.length;
   const notVagueCount = dictionary.notVagueTerms.length;
@@ -201,9 +190,7 @@ export default function DictionaryPanel({
             </p>
 
             {isCompletelyEmpty && (
-              <p className="empty-state-message">
-                Your dictionary is empty. Add terms you want flagged, or mark text as vague in a request.
-              </p>
+              <EmptyState message="Your dictionary is empty. Add terms you want flagged, or mark text as vague in a request." />
             )}
 
             <section className="dict-section" aria-labelledby="dict-vague-heading">
@@ -243,6 +230,7 @@ export default function DictionaryPanel({
                 items={dictionary.extraVagueTerms}
                 listKey="extraVagueTerms"
                 emptyText="No extra vague terms added yet."
+                busy={busy}
                 onEdit={onEditTerm}
                 onDelete={onDeleteTerm}
               />
@@ -285,6 +273,7 @@ export default function DictionaryPanel({
                 items={dictionary.notVagueTerms}
                 listKey="notVagueTerms"
                 emptyText="No terms marked as not vague yet."
+                busy={busy}
                 onEdit={onEditTerm}
                 onDelete={onDeleteTerm}
               />
@@ -362,7 +351,7 @@ export default function DictionaryPanel({
               </form>
 
               {cqCount === 0 ? (
-                <p className="empty-state-message">No custom questions added yet.</p>
+                <EmptyState message="No custom questions added yet." />
               ) : (
                 <ul className="dict-list">
                   {dictionary.customQuestions.map((cq) => (

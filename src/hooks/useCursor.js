@@ -34,8 +34,8 @@ function isDisabledElement(el) {
 }
 
 /**
- * Drives a lightweight 60fps custom cursor (dot + lerp ring + 3 trail dots + click ripple)
- * purely via DOM transforms on refs with zero React re-renders during pointer movement.
+ * Drives a single-rAF 60fps custom cursor (dot + lerp ring + 3 trail dots + click ripple)
+ * via ref transforms with zero React re-renders during pointer motion or scroll.
  */
 export function useCursor(enabled = true) {
   const [eligible, setEligible] = useState(isCursorEligibleNow);
@@ -95,6 +95,7 @@ export function useCursor(enabled = true) {
     }
 
     let frameId = null;
+    let scrollFrameId = null;
     let visible = false;
     let targetX = -100;
     let targetY = -100;
@@ -104,6 +105,15 @@ export function useCursor(enabled = true) {
     const trailY = [-100, -100, -100];
     let rippleAnim = null;
     let lastDialogEl = null;
+
+    function syncAllToTarget(x, y) {
+      const t = `translate3d(${x}px, ${y}px, 0)`;
+      if (dotRef.current) dotRef.current.style.transform = t;
+      if (ringRef.current) ringRef.current.style.transform = t;
+      if (trail0Ref.current) trail0Ref.current.style.transform = t;
+      if (trail1Ref.current) trail1Ref.current.style.transform = t;
+      if (trail2Ref.current) trail2Ref.current.style.transform = t;
+    }
 
     function promoteOverDialog(el) {
       const dialogEl = el && typeof el.closest === 'function' ? el.closest('dialog[open]') : null;
@@ -184,10 +194,14 @@ export function useCursor(enabled = true) {
       const el = target && target.nodeType === 1 ? target : null;
       promoteOverDialog(el);
 
+      const overIframe = Boolean(el && el.tagName === 'IFRAME');
       const onText = Boolean(el && el.closest(TEXT_INPUT_SELECTOR));
       const disabled = Boolean(el && isDisabledElement(el));
-      const interactive = Boolean(!onText && !disabled && el && el.closest(INTERACTIVE_SELECTOR));
+      const interactive = Boolean(
+        !overIframe && !onText && !disabled && el && el.closest(INTERACTIVE_SELECTOR),
+      );
 
+      rootEl.classList.toggle('is-over-iframe', overIframe);
       rootEl.classList.toggle('is-text-target', onText);
       rootEl.classList.toggle('is-disabled', disabled);
       rootEl.classList.toggle('is-hover', interactive);
@@ -210,15 +224,24 @@ export function useCursor(enabled = true) {
         trailY[1] = targetY;
         trailX[2] = targetX;
         trailY[2] = targetY;
+        syncAllToTarget(targetX, targetY);
         setLayerVisible(true);
-      }
-
-      if (dotRef.current) {
+      } else if (dotRef.current) {
         dotRef.current.style.transform = `translate3d(${targetX}px, ${targetY}px, 0)`;
       }
 
       updateHoverState(event.target);
       ensureLoop();
+    }
+
+    function handleScroll() {
+      if (!visible || scrollFrameId !== null) return;
+      scrollFrameId = requestAnimationFrame(() => {
+        scrollFrameId = null;
+        if (!visible || typeof document.elementFromPoint !== 'function') return;
+        const under = document.elementFromPoint(targetX, targetY);
+        updateHoverState(under);
+      });
     }
 
     function handlePointerDown(event) {
@@ -269,12 +292,15 @@ export function useCursor(enabled = true) {
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
     window.addEventListener('pointerup', handlePointerUp, { passive: true });
+    window.addEventListener('pointercancel', handlePointerUp, { passive: true });
+    window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
     window.addEventListener('blur', handlePointerLeave);
     document.documentElement.addEventListener('mouseleave', handlePointerLeave);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       stopLoop();
+      if (scrollFrameId !== null) cancelAnimationFrame(scrollFrameId);
       if (rippleAnim) rippleAnim.cancel();
       htmlEl.classList.remove('custom-cursor-active');
       if (supportsPopover && rootNode) {
@@ -287,6 +313,8 @@ export function useCursor(enabled = true) {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+      window.removeEventListener('scroll', handleScroll, { capture: true });
       window.removeEventListener('blur', handlePointerLeave);
       document.documentElement.removeEventListener('mouseleave', handlePointerLeave);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
